@@ -455,9 +455,17 @@ if (!mem.bootSwept) { mem.bootSwept = true; void sweep(); }
 
 `mps_send` 现在只有这些参数：`to`、`message`、`kind`、`just_ask`、`wait_seconds`、`on_timeout`、`max_hops`、`task_id`、`new_thread`、`closing`、`thread`、`reply_to`、`dry_run`。3.9.3 删掉了 `force`、`payload`、`attachments`、`write_scopes` 四个（扫过 412 次真实调用，一个都没用过）；老账本里带 `--- payload ---` 段的消息**仍能正常读**，只是新消息不能再带。`force` 那条内部 hop 预算放宽路径留着，但没有入口能传它。
 
-**目标在跑一轮时**（`sendInterrupt` 默认开），核心只按一个顺序做一件事：快照这次要替换掉的未读通知 → 取消目标当前这一轮 → 等它停稳 → 追加一条消息，让它下轮先读这一条。中间没有「先投后打断」，也不会有一份副本在收件箱里等第二次投递。
+**目标在跑一轮时**（`sendInterrupt` 默认开），核心只按一个顺序做一件事：快照这次要替换掉的未读通知 → 取消目标当前这一轮 → 等它停稳 → 追加一条消息，让它下轮先读这一条 → **最后才把已经随批投出去的原件从收件箱删掉**。中间没有「先投后打断」，也不会有一份副本在收件箱里等第二次投递。
 
-**回执里的 `deliveredAtHead`** 说明这条消息是不是真的抢到了下一轮的开头；不是时 `deliveredAtHeadReason` 给出七种原因之一：`interrupts-off`（部署关了打断）、`cooldown`（冷却中）、`ping-pong`（两个会话互相打断太频繁）、`pre-cancel`（取消前就放弃了）、`post-cancel-restored`（取消后恢复成排队）、`duplicate`（同一条消息已经在收件箱里）、`lost`（取消后投递失败，`failed` / `lost` 列出要重发的 id）。
+**删源在交批之后（3.20.14）**：这个顺序是被一次丢消息逼出来的。账本里能查到：`remove()` 先把通知从收件箱删掉，`followup()` 才带着它的正文出发，而 `whenIdle()` 在回合**还在收尾**时就返回了（那次投递里 `remove` 与 `turn/end` 相隔 19 ms），于是 followup 落进已经开始拆的回合、被丢掉——通知只剩一条 splice 记录，从没变成 `user/message`。现在的判据是「任何时刻这条正文至少在一个地方」：
+
+- 批没被接受，就一个源都不删；`followup()` 抛错时通知原样留在收件箱，新消息排在它后面（`headReason: "followup-failed"`）。
+- 批被接受、但某个源已经被新回合取走（`remove()` 没返回 `true`），回执写 `duplicate: true` 与 `duplicated: [...]`——重复是允许的（读两遍），消失不允许。
+- 同一份正文在一批里只印一段（按 busMessageId 去重），即使收件箱里确实有两份。
+
+**回合边界不打断（3.20.14）**：目标这一轮 `turn/start` 之后**一个 `step/end` 都还没有**、收件箱里也没有已被取用的条目时，取消它没有 step 可停、收尾已经在跑，打断只是白烧一轮——而这正是 followup 会被抹掉的瞬间。这种投递改成直接 `followup`，回执 `deliveredAtHeadReason: "turn-boundary"`、`interrupted: false`，**不算一次打断**。`mps_info` 把两种情形分开计数：`interruptTurns`（真取消了几轮）与 `boundarySkips`（几次因为边界改成了排队）。判据刻意窄：有 `step/end` 就照旧打断，有 claimed 条目也照旧打断（半读的指令必须随批补全）。
+
+**回执里的 `deliveredAtHead`** 说明这条消息是不是真的抢到了下一轮的开头；不是时 `deliveredAtHeadReason` 给出八种原因之一：`interrupts-off`（部署关了打断）、`cooldown`（冷却中）、`ping-pong`（两个会话互相打断太频繁）、`pre-cancel`（取消前就放弃了）、`turn-boundary`（回合边界，不打断只排队）、`followup-failed`（交批失败，已退回收件箱）、`duplicate`（同一条消息已经在收件箱里）、`lost`（取消后投递失败，`failed` / `lost` 列出要重发的 id）。
 
 **问一个正在忙的会话（3.10.0 的 `just_ask`，3.18.0 起替身是 `temp`）**：目标在跑一轮时，`just_ask: true` 不去碰它——核心在**目标的工作目录**里 blank 新建一个 `temp` 替身会话，并在**首条消息之前**往它的账本写一条 `sandbox/mode = read-only` 事件，再把三样东西当成首条消息投进去：目标的交接单（`buildHandoffArtifact` 的产出，说明它在做什么、做到哪）、你的原话、以及「只回答这一条，别做别的」的约束和回信地址（`mps_send({ to: 你, kind: 'conclusion', closing: true })`）。
 

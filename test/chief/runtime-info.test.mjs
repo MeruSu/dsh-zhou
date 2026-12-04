@@ -171,6 +171,9 @@ test('every documented field is present and no undefined leaks in', async () => 
     'ok', 'hostPid', 'hostStartedAt', 'uptimeSeconds', 'dshVersion', 'pluginVersion',
     'toolsCount', 'has', 'cwd', 'preset', 'admission', 'pending', 'note',
     'rosterSavesSkipped',
+    // 3.20.14: interrupts and turn-boundary skips are counted apart, so "why
+    // did nothing get aborted" is answerable from the info call.
+    'interruptTurns', 'boundarySkips',
   ];
   assert.deepEqual(Object.keys(value).sort(), expected.slice().sort());
   for (const key of expected) assert.notEqual(value[key], undefined, `${key} must not be undefined`);

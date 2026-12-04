@@ -1,3 +1,28 @@
+## 3.20.14 — 2026-12-05
+### 插话在回合边界丢消息：交批在前，删源在后
+
+账本里一次真实的丢失：2026-12-04 16:07，两条消息在 20 ms 内先后到达，目标正处在回合边界。第一条被插进收件箱（`seq 23304`），随后被插话路径移走（`seq 23306`，`removedCount: 1`），再被折进 followup——而 followup 落进了已经开始拆的回合，被丢掉（`seq 23307` 是 `turn/end`，`aborted`）。最终账本里只有 jo 的回执与 jo 自己的消息，第一条只剩一条 splice 记录。同一目标 16:08 的那次插话落在边界却正常，说明不是每次都丢，是竞态。
+
+根因不在「批次算早」——批次和移除是同一份快照，差的是**两次动作之间的时间**：`remove()` 先执行，`followup()` 后执行，而 `whenIdle()` 在回合**收尾期**就 resolve（那次投递里 `remove` 与 `turn/end` 只隔 19 ms，见 `seq 23306` 与 `23307` 的时间戳）。落在收尾窗口里的 followup 不进下一轮，于是正文既不在收件箱、也不在对话里。
+
+判据改成「任何时刻这条正文至少在一个地方」，顺序倒过来：先算批次、先 `followup()`、**最后**才删已经随批投出去的原件。配套三条：
+
+- `followup()` 抛错时**一个源都不删**：通知原样留在收件箱，新消息 `prepend` 到它们前面，回执 `headReason: "followup-failed"`；连 `prepend` 也失败才报 `failed: "lost"` 并列出 id。
+- 批已被接受、但某个源已被新回合取走（`remove()` 没返回 `true`），回执写 `duplicate: true` 与 `duplicated: [...]`，最多列 20 个——重复可读两遍，消失不行，而且「为什么这条出现两次」要能从回执回答，不用读账本。
+- 同一份正文在一批里只印一段（`#mergeBatch` 按 busMessageId 去重），即使收件箱里确实有两份。
+
+`#restoreBatch` 随之删除：它只服务「先删后投」的顺序，顺序一倒，它就成了不可达分支。
+
+### 回合边界不再打断，只排队
+
+目标这一轮 `turn/start` 之后**一个 `step/end` 都没跑**、且收件箱里没有被取用的条目时，取消它没有 step 可停、收尾已经在跑——打断只是白烧一轮，而这正是 followup 会被抹掉的瞬间。这种投递改为直接 `followup`，回执 `deliveredAtHeadReason: "turn-boundary"`、`interrupted: false`，不算一次打断。判据刻意窄：有 `step/end` 照旧打断，有 claimed 条目照旧打断（半读的指令必须随批补全）。
+
+打断与跳过分开计数，`mps_info` 两个字段：`interruptTurns`（真的取消了几轮）、`boundarySkips`（几次因为边界改成排队）；回执 `deliveredAtHeadReason` 新增 `turn-boundary` 与 `followup-failed`，`post-cancel-restored` 随 `#restoreBatch` 一起消失。
+
+`whenIdle()` 与回合收尾的时间差留了量尺：`#noteIdleSettle()` 每次打断后记 `settledMs` 与 `lastTurnEndAgoMs`，`MPS_INTERRUPT_TRACE=1` 时另打一行日志。这次事故的数字（≥19 ms）来自账本，不是估算。
+
+测试：新增 `test/chief/interrupt-boundary.test.mjs` 8 条——先交批后删源、followup 抛错不删源、remove 失败报 duplicate、边界不打断且 `interruptTurns` 不增、边界竞态下两条消息都可达、有 step 时照常打断、claimed 条目在边界仍打断、同 id 只印一段。三条反证：把删源挪回 followup 之前 → 3 条红；关掉边界闸门 → 2 条红；去掉 `duplicate` 上报 → 对应用例红。全量 119 文件 119 pass。
+
 ## 3.20.13 — 2026-12-05
 ### 抢过期锁时输掉的那次 `rename` 不再被当成致命错误
 

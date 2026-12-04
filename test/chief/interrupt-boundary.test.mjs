@@ -158,6 +158,54 @@ test('3.20.14: a source the Host already took is reported as a duplicate, not sw
   assert.deepEqual(receipt.merged, ['b-old']);
 });
 
+test('3.20.14: a turn that has started but finished no step is not interrupted', async () => {
+  const { core, state } = makeHost({}, { events: [{ type: 'turn/start' }], teardownOnIdle: true });
+  const receipt = await core.send({ to: 's-target', message: '边界消息', sender: CALLER });
+  assert.equal(state.cancels.length, 0, 'nothing to abort, so nothing is aborted');
+  assert.equal(receipt.deliveredAtHeadReason, 'turn-boundary');
+  assert.equal(receipt.interrupted, false);
+  assert.equal(core.interruptStats.boundarySkipped, 1);
+  assert.equal(core.interruptStats.turns, 0, 'a boundary skip is not an interrupt');
+  assert.equal(state.dropped.length, 0, 'the message went in without a teardown to race');
+  assert.equal(state.messages.length, 1);
+});
+
+test('3.20.14: a boundary race keeps the earlier message reachable', async () => {
+  const { core, state, inbox } = makeHost({}, { events: [{ type: 'turn/start' }], teardownOnIdle: true });
+  inbox.nextTurn.push(pendingNotice('b-first', '第一条'));
+  const first = await core.send({ to: 's-target', message: '第二条', sender: CALLER });
+  const second = await core.send({ to: 's-target', message: '第三条', sender: CALLER });
+  assert.equal(state.cancels.length, 0);
+  assert.deepEqual(state.dropped, [], 'no followup was thrown away by a teardown');
+  assert.equal(first.deliveredAtHeadReason, 'turn-boundary');
+  assert.equal(second.deliveredAtHeadReason, 'turn-boundary');
+  assert.equal(state.messages.length, 2);
+  assert.equal(inbox.nextTurn.length, 1, 'the unread notice never left the inbox');
+});
+
+test('3.20.14: a turn that finished a step is interrupted as before', async () => {
+  const { core, state } = makeHost({}, { events: [{ type: 'turn/start' }, { type: 'step/end' }] });
+  const receipt = await core.send({ to: 's-target', message: '正常打断', sender: CALLER });
+  assert.equal(state.cancels.length, 1);
+  assert.equal(receipt.interrupted, true);
+  assert.equal(core.interruptStats.turns, 1);
+  assert.equal(core.interruptStats.boundarySkipped, 0);
+});
+
+test('3.20.14: a claimed entry keeps the interrupt even at a boundary', async () => {
+  const { core, state, inbox } = makeHost({}, { events: [{ type: 'turn/start' }] });
+  // The kernel says "the target is reading this one now"; that is what the claim
+  // bookkeeping records, and it is why the entry's text has to ride along.
+  for (const handler of state.handlers.get('agent/inbox/claimed') ?? []) {
+    handler({ message: { source: { busMessageId: 'b-claimed' } } });
+  }
+  inbox.nextStep.push(pendingNotice('b-claimed', '半读的指令', true));
+  const receipt = await core.send({ to: 's-target', message: '补全新的', sender: CALLER });
+  assert.equal(state.cancels.length, 1, 'a batch has to make a half-read entry whole');
+  assert.equal(receipt.interrupted, true);
+  assert.deepEqual(receipt.merged, ['b-claimed']);
+});
+
 test('3.20.14: the same id never appears twice in one batch', async () => {
   const { core, state, inbox } = makeHost({}, { removeReturns: false, events: [{ type: 'turn/start' }, { type: 'step/end' }] });
   inbox.nextTurn.push(pendingNotice('b-same', '同一段话'));
