@@ -1,0 +1,123 @@
+// 3.20.6: the backup root has two tiers and no third.
+//
+// A deletion's rollback point may not depend on `cwd`, and it may not land in
+// the historical `%USERPROFILE%\Meru\WorkSpace\Seek\Plugins\cangku\backup`
+// tree just because that path once existed. When neither `$DSH_MERU_BACKUP_ROOT`
+// nor `$DSH_HOME` is set, the answer is a refusal with the places we looked at
+// — not a guess.
+
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import test from 'node:test';
+
+import { defaultBackupRoot, resolveBackupRoot } from '../../lib/chief/subagent-removal.js';
+
+const TOOLS = readFileSync(new URL('../../lib/chief/tools.js', import.meta.url), 'utf8');
+
+test('3.20.6: $DSH_MERU_BACKUP_ROOT wins outright and is resolved to an absolute path', () => {
+  const resolved = resolveBackupRoot({ DSH_MERU_BACKUP_ROOT: 'relative/backups', DSH_HOME: 'C:\\elsewhere' });
+  assert.equal(resolved.ok, true);
+  assert.equal(resolved.source, 'DSH_MERU_BACKUP_ROOT');
+  assert.equal(resolved.root, resolve('relative/backups'));
+  assert.equal(existsSync(resolved.root), false, 'resolving must not create anything');
+});
+
+test('3.20.6: with the variable unset, <DSH_HOME>/dsh-zhou/backup is used', () => {
+  const home = join(tmpdir(), 'zhou-home-3206');
+  const resolved = resolveBackupRoot({ DSH_HOME: home });
+  assert.equal(resolved.ok, true);
+  assert.equal(resolved.source, 'DSH_HOME');
+  assert.equal(resolved.root, join(resolve(home), 'dsh-zhou', 'backup'));
+});
+
+test('3.20.6: an empty or blank variable counts as unset, not as a root', () => {
+  for (const blank of ['', '   ']) {
+    const resolved = resolveBackupRoot({ DSH_MERU_BACKUP_ROOT: blank, DSH_HOME: 'C:\\home' });
+    assert.equal(resolved.ok, true);
+    assert.equal(resolved.source, 'DSH_HOME');
+  }
+});
+
+test('3.20.6: neither setting is a refusal that names what it looked at, and writes nothing', () => {
+  const before = process.cwd();
+  const resolved = resolveBackupRoot({});
+  assert.equal(resolved.ok, false);
+  assert.equal(resolved.code, 'E_BACKUP_ROOT_UNKNOWN');
+  assert.deepEqual(resolved.tried, ['$DSH_MERU_BACKUP_ROOT', '$DSH_HOME']);
+  assert.match(resolved.message, /DSH_MERU_BACKUP_ROOT/);
+  assert.match(resolved.message, /nothing was deleted/);
+  assert.equal(process.cwd(), before, 'the fallback must never be cwd');
+  assert.equal(existsSync(join(before, 'cangku')), false, 'and it must not create one either');
+});
+
+test('3.20.6: the historical %USERPROFILE% tree is not a fallback', () => {
+  const resolved = resolveBackupRoot({ USERPROFILE: 'C:\\Users\\someone', HOME: '/home/someone' });
+  assert.equal(resolved.ok, false, 'a user profile alone is not enough to decide where backups go');
+  assert.equal(String(resolved.root ?? ''), '');
+});
+
+test('3.20.6: defaultBackupRoot throws the same code instead of returning a guess', () => {
+  const saved = { DSH_MERU_BACKUP_ROOT: process.env.DSH_MERU_BACKUP_ROOT, DSH_HOME: process.env.DSH_HOME };
+  try {
+    delete process.env.DSH_MERU_BACKUP_ROOT;
+    delete process.env.DSH_HOME;
+    assert.throws(() => defaultBackupRoot(), (error) => {
+      assert.equal(error.code, 'E_BACKUP_ROOT_UNKNOWN');
+      assert.deepEqual(error.tried, ['$DSH_MERU_BACKUP_ROOT', '$DSH_HOME']);
+      return true;
+    });
+    process.env.DSH_HOME = join(tmpdir(), 'zhou-home-3206-throw');
+    assert.equal(defaultBackupRoot(), join(resolve(process.env.DSH_HOME), 'dsh-zhou', 'backup'));
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+});
+
+test('3.20.6: both writers go through the resolver and refuse before writing', () => {
+  assert.equal(TOOLS.includes('backupRootResult()'), true);
+  assert.equal(
+    (TOOLS.match(/backupRootResult\(\)/gu) ?? []).length,
+    2,
+    'the two call sites: set_preset and remove',
+  );
+  assert.equal(TOOLS.includes('MERU_PRESET_BACKUP_ROOT'), false, 'the old variable is gone, not shadowed');
+  assert.equal(TOOLS.includes("join('C:', 'Meru', 'WorkSpace', 'Seek', 'Plugins', 'cangku', 'backup')"), false);
+
+  // Each writer checks the resolver's result before it touches bytes; the
+  // occurrence count keeps a third writer from being added without the check.
+  assert.equal((TOOLS.match(/backupHome\.ok !== true/gu) ?? []).length, 2);
+  assert.equal((TOOLS.match(/code: backupHome\.code/gu) ?? []).length, 2);
+  assert.equal((TOOLS.match(/tried: backupHome\.tried/gu) ?? []).length, 2);
+
+  // …and the two checks sit inside the two tools that write, in that order.
+  const presetAt = TOOLS.indexOf("name: 'mps_set_preset'");
+  const removeAt = TOOLS.indexOf("name: 'mps_remove'");
+  const firstCheck = TOOLS.indexOf('backupHome.ok !== true');
+  const secondCheck = TOOLS.lastIndexOf('backupHome.ok !== true');
+  assert.ok(presetAt < firstCheck && firstCheck < removeAt, 'set_preset checks its own backup root');
+  assert.ok(removeAt < secondCheck, 'remove checks its own backup root');
+});
+
+test('3.20.6: the help text says where old backups are and how a cleanup may decide', () => {
+  const at = TOOLS.indexOf("name: 'mps_remove'");
+  const body = TOOLS.slice(at, at + 2_000);
+  assert.match(body, /573\.8 MB/u);
+  assert.match(body, /SHA256SUMS\.txt/u);
+  assert.match(body, /REPORT\.txt/u);
+  assert.match(body, /not migrated, not deleted/u);
+});
+
+test('3.20.6: a purge with an explicit root still works (the resolver is not a new gate)', () => {
+  const home = mkdtempSync(join(tmpdir(), 'zhou-3206-'));
+  try {
+    const resolved = resolveBackupRoot({ DSH_HOME: home });
+    assert.equal(resolved.ok, true);
+    assert.equal(resolved.root.startsWith(home), true);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});

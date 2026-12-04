@@ -1,3 +1,19 @@
+## 3.20.6 — 2026-12-04
+### 删除备份的落点搬回 `DSH_HOME`，历史路径不再是后备
+
+`mps_remove` 与 `mps_set_preset` 的冷路径都要写回滚点。落点以前是 `$MERU_PRESET_BACKUP_ROOT`，否则硬编码 `%USERPROFILE%\Meru\WorkSpace\Seek\Plugins\cangku\backup`——一个旧工作区布局留下的路径。今天它存在，是因为这台机器上确实还留着那份旧树；换一台机器就是往一个没人会看的目录里写。
+
+现在是两档，没有第三档：
+
+1. `$DSH_MERU_BACKUP_ROOT`
+2. `<DSH_HOME>/dsh-zhou/backup`
+3. 都不在 → `E_BACKUP_ROOT_UNKNOWN`，回执照 `tried` 列出找过的位置，一句话说清怎么指定，**一个字节都不动**
+
+不退回历史路径、也不退回 `cwd`：一次删除的回滚点不该取决于当时的工作目录。
+
+**旧的 573.8 MB 不迁移、不删除**（实测 119 个 `*_subagent-purge` / 600 文件 / 573.8 MB，其中父账本副本 509.6 MB，单本最大 14.38 MB）。留着不是舍不得磁盘，是那些目录里有被移走的子会话目录的**唯一副本**：`mps_remove` 搬走子目录、清掉 `workspace.json` 与投影缓存的引用，搬走的那一份就是最后一份。将来清理的判据必须来自目录里的 `SHA256SUMS.txt` 与 `REPORT.txt`，不能看目录名和时间——只有「已核实完成」的备份可以丢，「失败留下的回滚点」必须留。这句也写进了 `mps_remove` 的帮助文本。
+
+实测（隔离 home，真删一个子会话）：备份落在 `<DSH_HOME>\dsh-zhou\backup\261204-201737_subagent-purge`，子目录消失，旧树 119 → 119 个目录（无新增）。反证：把历史路径加回第三档 → 「`%USERPROFILE%` 不是后备」与「两档都没有时抛码」两条红。
 ## 3.20.5 — 2026-12-04
 ### `mps_remove` 的代价文案收进函数本体，边界逐字节钉住
 
