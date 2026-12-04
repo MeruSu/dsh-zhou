@@ -1,3 +1,11 @@
+## 3.20.9 — 2026-12-04
+### 内容没变就不写盘（花名册）
+
+投递一条消息会 osterTouch 一次，#scheduleSave 的 500 ms 去抖回调又无条件写 state.json 和 gent-roster.json，于是「对话爆发」期间花名册被整表重写、还轮转出 .bak——实测 20:36:50–20:38:00 那 5 次里，**只有 2 次内容真的变了，3 次写出的是与上一份逐字节相同的文件**。
+
+现在 #saveRosterUnlocked 在合并之后、轮转与写入之前先比一次：合并结果序列化后与**此刻盘上的字节**相等，就不写、不轮转、不动 mtime，清掉这次判定的 dirty 后直接算成功。跳过计入 mps_info 的 osterSavesSkipped，trace 打 op=save-skipped。
+
+三条边界没变：坏 JSON 仍然拒写（3.6.3）；行数变少仍然拒写；跳过之后 dirty 一定被清，不会让下一次再写一遍。
 ## 3.20.7 — 2026-12-04
 ### `$DSH_MERU_BACKUP_ROOT` 只认绝对路径
 
