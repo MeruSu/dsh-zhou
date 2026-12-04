@@ -154,12 +154,27 @@ test('3.18.0: standInReadOnly false leaves the stand-in on the temp preset sandb
   assert.equal(receipt.note.includes('read-only lock'), false);
 });
 
-test('3.18.0: a lock that cannot be written warns once and never blocks the answer', async () => {
+test('3.18.1: a lock that cannot be written refuses the delivery', async () => {
   const { core, state } = makeWorld({ running: true, appendThrows: true });
   const receipt = await core.send({ to: TARGET, message: '入口在哪', sender: CALLER, justAsk: true });
-  assert.equal(receipt.ok, true, 'the delivery must survive a failed lock');
-  assert.equal(state.injected.length, 1, 'the stand-in still receives the question');
-  assert.match(receipt.note, /read-only lock: skipped \(append refused by the Host\)/u);
+  assert.equal(receipt.ok, false, 'an unlocked stand-in must not answer');
+  assert.equal(receipt.code, 'E_STAND_IN_UNLOCKED');
+  assert.equal(receipt.delivered, false);
+  assert.equal(receipt.standIn.sessionId, 's-standin-1', 'the caller is told which Session was created');
+  assert.match(receipt.reason, /append refused by the Host/u);
+  assert.match(receipt.message, /not read-only/u);
+  assert.equal(state.injected.length, 0, 'the question never reaches the stand-in');
+  assert.equal(state.events.filter((event) => event.type === 'user/message').length, 0, 'and nothing lands on its ledger');
+  assert.equal(state.delivered.length, 0, 'the busy target still gets nothing');
+});
+
+test('3.18.1: standInReadOnly false accepts a writable stand-in and delivers', async () => {
+  const { core, state } = makeWorld({ running: true, appendThrows: true, config: { standInReadOnly: false } });
+  const receipt = await core.send({ to: TARGET, message: '入口在哪', sender: CALLER, justAsk: true });
+  assert.equal(receipt.ok, true, 'turning the lock off is the explicit way to accept a writable stand-in');
+  assert.equal(receipt.code, undefined);
+  assert.equal(state.events.filter((event) => event.type === 'sandbox/mode').length, 0, 'no mode event is attempted');
+  assert.equal(state.injected.length, 1, 'and the question is asked');
 });
 
 test('the stand-in message carries the artifact, the original text, the read-only rule and the reply route', async () => {

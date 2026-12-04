@@ -1,4 +1,23 @@
-## 3.18.0 — 2026-12-04
+## 3.18.1 — 2026-12-04
+
+### 收紧：替身锁不上就**不投递**（3.18.0 是「warn 后继续」）
+
+3.18.0 里，`sandbox/mode` 事件写不上时只 warn 一次、照常把问题投给替身。这个失败的形状是不对称的：发信人以为送到了，实际送进的是一个带着 `temp` 全套工具的**可写**会话，而且没有任何人看得见。3.18.1 改成 fail-closed。
+
+**现在的行为**
+- `standInReadOnly: true`（默认）：锁写不上 → **不投递**，回执 `ok:false`、`code: 'E_STAND_IN_UNLOCKED'`、`delivered:false`，带 `standIn: {sessionId, target}` 与 `reason`；`message` 里写清「替身已创建但没能锁成只读，本条消息没有送达；可以稍后重试，或把 `standInReadOnly` 设为 false 改用可写替身」。替身留在那里，闲置满 3 小时由清扫器收走——不删、不留第三种状态。
+- `standInReadOnly: false`：完全不尝试锁，照常投递。这是显式选择「我要一个可写的替身」的唯一出口。
+- 触发点只有一处：`applySandboxMode()` 返回 `{ok:false}`（会话没有 `append()` 或它抛错）。`mps_send` 平时那条路径一个字没改。
+
+**代码**
+- `lib/chief/handoff.js`：锁失败时在**注入首条消息之前**返回 `{ok:false, code:'E_STAND_IN_UNLOCKED', reason}`，不再往下走 `deliver`；`sandboxModeSkipped` 字段随之删除（它只服务旧的「warn 后继续」）。
+- `lib/chief/core.js`：`#askStandIn` 识别该错误码，回执带 `standIn` 与 `reason`；不再 warn。
+
+**测试与反证**
+- `test/chief/just-ask.test.mjs`：`append` 抛错 + 默认配置 → `ok:false` / `E_STAND_IN_UNLOCKED` / 替身账本零 `user/message` / 目标收件箱零新增；`append` 抛错 + `standInReadOnly:false` → 照常投递、无 `sandbox/mode` 事件。
+- 反证：把 fail-closed 分支改回「warn 后继续」→「a lock that cannot be written refuses the delivery」红（10 pass / 1 fail）。
+
+
 
 ### 改变：删掉 `temp-read`，替身改用 `temp` + 沙箱锁 `read-only`
 
