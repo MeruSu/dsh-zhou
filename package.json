@@ -1,6 +1,6 @@
 {
   "name": "dsh-zhou",
-  "version": "3.20.14",
+  "version": "3.20.15",
   "description": "用周礼六官体制帮你的DSH自进化。",
   "type": "module",
   "exports": {
