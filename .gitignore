@@ -1,0 +1,15 @@
+node_modules/
+.npm-cache/
+.scratch/
+dist/_extract/
+*.bak
+*.bak-*
+*.bak.*
+_show_*.txt
+_stage*_*.txt
+.tmp-*.mjs
+tmp-*.mjs
+diag.jsonl
+*.log
+_spike/
+_publish/

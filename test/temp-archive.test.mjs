@@ -1,0 +1,157 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+/**
+ * The cleanup table's session hook, 3.1.0, plus the day-file log target, 3.3.0.
+ *
+ * The sweep itself is tested next to it (`test/chief/temp-sweep.test.mjs`); what
+ * this file pins is the other half of the rule: a Session is enrolled when it is
+ * created as `temp`, created with `is_temp`, or created as a subagent — and a
+ * plain Session is never enrolled just for existing.
+ *
+ * 3.3.0 adds the log's new shape: the log is now one file per day inside a
+ * directory. `appendLine` and `pruneLog` keep their signatures exactly, so the
+ * thirty-odd call sites did not change; what changed is what they mean.
+ */
+import { appendLine, normalizeConfig, pruneLog, recordCreated, resolveLogPath } from '../temp-archive.js';
+import { readPending } from '../lib/chief/temp-pending.js';
+
+function scratch() {
+  const dir = mkdtempSync(join(tmpdir(), 'temp-archive-'));
+  return {
+    dir,
+    file: join(dir, 'storages', 'temp-pending.json'),
+    cleanup: () => rmSync(dir, { recursive: true, force: true }),
+  };
+}
+
+const logger = { info() {}, warn() {}, error() {} };
+
+const at = (year, month, day, hour = 12) => new Date(year, month - 1, day, hour, 0, 0).getTime();
+
+test('the temp preset is enrolled as preset-temp', async () => {
+  const { file, cleanup } = scratch();
+  try {
+    const reason = await recordCreated({ file, payload: { sessionId: 's-temp', agentPreset: 'temp' }, logger });
+    assert.equal(reason, 'preset-temp');
+    const table = await readPending(file);
+    assert.deepEqual(table.entries.map((entry) => [entry.sessionId, entry.reason]), [['s-temp', 'preset-temp']]);
+  } finally {
+    cleanup();
+  }
+});
+
+test('a subagent is enrolled as subagent, even when its preset is not temp', async () => {
+  const { file, cleanup } = scratch();
+  try {
+    const reason = await recordCreated({
+      file,
+      payload: { sessionId: 's-sub', agentPreset: 'prunus', parentSession: 's-parent' },
+      logger,
+    });
+    assert.equal(reason, 'subagent');
+    const table = await readPending(file);
+    assert.equal(table.entries[0].reason, 'subagent');
+  } finally {
+    cleanup();
+  }
+});
+
+test('an ordinary Session is never enrolled just for being created', async () => {
+  const { file, cleanup } = scratch();
+  try {
+    const reason = await recordCreated({ file, payload: { sessionId: 's-plain', agentPreset: 'prunus' }, logger });
+    assert.equal(reason, '');
+    const table = await readPending(file);
+    assert.deepEqual(table.entries, []);
+  } finally {
+    cleanup();
+  }
+});
+
+test('an explicit is_temp is honoured by the caller that owns it, not by this hook', async () => {
+  // `mps_new` writes the entry itself (it knows about `is_temp` before the
+  // Session header exists); `session/created` only sees preset and parent.
+  const { file, cleanup } = scratch();
+  try {
+    const reason = await recordCreated({ file, payload: { sessionId: 's-x', agentPreset: 'prunus', isTemp: true }, logger });
+    assert.equal(reason, '');
+    const table = await readPending(file);
+    assert.deepEqual(table.entries, []);
+  } finally {
+    cleanup();
+  }
+});
+
+test('the log path defaults to a DIRECTORY, one file per day', () => {
+  const path = resolveLogPath(undefined, 'C:/tmp/home');
+  assert.equal(path, join('C:/tmp/home', 'storages', 'temp-auto-archive'));
+});
+
+test('an explicit log path is still a single file, exactly as before', () => {
+  const path = resolveLogPath('C:/tmp/some.log', 'C:/tmp/home');
+  assert.equal(path, 'C:/tmp/some.log');
+});
+
+test("appendLine writes into today's file under the directory target", async () => {
+  const { dir, cleanup } = scratch();
+  try {
+    const logPath = resolveLogPath(undefined, dir);
+    await appendLine(logPath, '2026-12-03T12:00:00.000Z INFO first', { now: at(2026, 12, 3) });
+    const file = join(logPath, '2026-12-03.log');
+    assert.match(readFileSync(file, 'utf8'), /INFO first/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('appendLine keeps a single-file target working (operator override)', async () => {
+  const { dir, cleanup } = scratch();
+  try {
+    const explicit = join(dir, 'keep.log');
+    await appendLine(explicit, '2026-12-03T12:00:00.000Z INFO hello');
+    assert.match(readFileSync(explicit, 'utf8'), /INFO hello/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('pruneLog on a directory deletes expired days and reports how many', async () => {
+  const { dir, cleanup } = scratch();
+  try {
+    const logPath = resolveLogPath(undefined, dir);
+    mkdirSync(logPath, { recursive: true });
+    writeFileSync(join(logPath, '2026-09-01.log'), 'old\n');
+    writeFileSync(join(logPath, '2026-12-02.log'), 'new\n');
+    const removed = await pruneLog(logPath, at(2026, 12, 3), 7);
+    assert.equal(removed, 1);
+    assert.match(readFileSync(join(logPath, '2026-12-02.log'), 'utf8'), /new/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('pruneLog leaves a non-day file alone even when it is ancient', async () => {
+  const { dir, cleanup } = scratch();
+  try {
+    const logPath = resolveLogPath(undefined, dir);
+    mkdirSync(logPath, { recursive: true });
+    writeFileSync(join(logPath, 'README.md'), 'keep\n');
+    writeFileSync(join(logPath, '2026-09-01.log'), 'old\n');
+    const removed = await pruneLog(logPath, at(2026, 12, 3), 7);
+    assert.equal(removed, 1, 'only the expired DAY went');
+    assert.match(readFileSync(join(logPath, 'README.md'), 'utf8'), /keep/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('sweep defaults are unchanged by 3.3.0', () => {
+  const config = normalizeConfig({});
+  assert.equal(config.sweepMinutes, 10);
+  assert.equal(config.idleHours, 3);
+  assert.equal(config.logRetentionDays, 7);
+});

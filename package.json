@@ -1,0 +1,68 @@
+{
+  "name": "dsh-zhou",
+  "version": "3.17.0",
+  "description": "给 DeepSeek Harness 用的中文多会话协作插件：一套发起者/组长/程序员/文职/学者预设，外加任务台账、出处检索与临时会话清扫。",
+  "type": "module",
+  "exports": {
+    ".": "./graph-host.js",
+    "./chief": "./chief.js",
+    "./temp-archive": "./temp-archive.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./graph-host": "./graph-host.js",
+    "./icon": "./icon.png",
+    "./usage-host": "./usage/index.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MeruSu/dsh-zhou.git"
+  },
+  "bugs": {
+    "url": "https://github.com/MeruSu/dsh-zhou/issues"
+  },
+  "homepage": "https://github.com/MeruSu/dsh-zhou#readme",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "agent-preset",
+    "preset"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "dsh-handoff-fork": "^0.4.0"
+  },
+  "files": [
+    "cordis.patch.yml",
+    "chief.js",
+    "temp-archive.js",
+    "client.js",
+    "lib",
+    "locale",
+    "chief-NOTICE.md",
+    "graph-host.js",
+    "view",
+    "usage",
+    "skills",
+    "icon.png",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20",
+    "dsh": ">=0.2.0-rc.1"
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [],
+      "immediately": true,
+      "platform": "web"
+    }
+  }
+}
+
+

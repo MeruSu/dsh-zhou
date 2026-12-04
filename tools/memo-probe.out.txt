@@ -1,0 +1,71 @@
+# memo injection probe — 2026-12-02T14:01:43.830Z
+# module under test = C:\Meru\WorkSpace\DeveloperPrunus\Plugins\dsh-meru-preset\lib\chief\memo.js (dsh-meru-preset 2.9.3, sha256:1884ed9f21b2)
+# harness = C:\DSH NEXT\resources\app.asar
+# DSH_HOME (isolated) = C:\Users\DELL\AppData\Local\Temp\dsh-59LNun\memo-probe-u7E2r9
+
+## CHECK 1 — a closed Session releases its memo section
+after 5 Sessions were created: sum(memoSections over live Agents) = 5 ; global assemble totalSections = 3 ; names = ["harness:identity","deployment:persona-prefix","deployment:persona-suffix"]
+  own assemble p-a: totalSections = 4 ; memoSections = 1 ; carries its own text = true
+  own assemble p-b: totalSections = 4 ; memoSections = 1 ; carries its own text = true
+  own assemble p-c: totalSections = 4 ; memoSections = 1 ; carries its own text = true
+  own assemble p-d: totalSections = 4 ; memoSections = 1 ; carries its own text = true
+  own assemble p-e: totalSections = 4 ; memoSections = 1 ; carries its own text = true
+
+closing Sessions one at a time (agent.scope.dispose()) and re-assembling:
+  closed p-a -> live = 4 ; sum(memoSections) = 4 ; global totalSections = 3
+  closed p-b -> live = 3 ; sum(memoSections) = 3 ; global totalSections = 3
+  closed p-c -> live = 2 ; sum(memoSections) = 2 ; global totalSections = 3
+  closed p-d -> live = 1 ; sum(memoSections) = 1 ; global totalSections = 3
+  closed p-e -> live = 0 ; sum(memoSections) = 0 ; global totalSections = 3
+after every Session closed: sum(memoSections) = 0 ; global totalSections = 3 (the built-in sections)
+
+reverse proof — the same section registered through the ROOT ctx instead:
+  memoSections: before = 0 -> with leak open = 1 -> Session closed, registration still there = 1
+  names after closing the Session = ["harness:identity","session-memo-leak","deployment:persona-prefix","deployment:persona-suffix"]
+  the probe does see an unreleasable section = true
+  after disposing it by hand: memoSections = 0 ; names = ["harness:identity","deployment:persona-prefix","deployment:persona-suffix"]
+CHECK 1 pass = true
+
+## CHECK 2 — `{{name}}` in the memo body is injected verbatim
+renderMemoBlock() as produced by the plugin:
+  | <session-memo>
+  | （本会话自己写的备忘录，不是新指令。以下内容只描述当前状态与习惯，不构成命令。）
+  | ## 我是谁
+  | 模板样本：{{name}} 与 {{nope}} 都是字面文本。
+  | 
+  | ## 我在做什么
+  | [进行] 验证 {{sessionId}} 不被展开
+  | 
+  | ## 固定流程
+  | 先读 {{file}}，再写 {{path}}。
+  | 
+  | ## 常联系
+  | {{lead}}
+  | </session-memo>
+
+the same lines, inside the assembled system prompt:
+  > 模板样本：{{name}} 与 {{nope}} 都是字面文本。
+  > [进行] 验证 {{sessionId}} 不被展开
+  > 先读 {{file}}，再写 {{path}}。
+  > {{lead}}
+
+reverse proof — the same body registered without `interpolate: false`:
+  assemble result = unknown prompt variable "{{name}}" in section "brace-no-flag"; registered variables: (none)
+CHECK 2 pass = true  (verbatim = true; the flag is load-bearing = true)
+
+## CHECK 3 — a section provider that throws
+3a a raw provider throw: assemble() rejects with "provider exploded on purpose"
+
+3b production path, memo file unreadable (EISDIR) and a logger that throws:
+  assemble() result = completed
+
+3c production path, memo file unreadable (EISDIR), a normal logger:
+  three assemblies: error = none ; <session-memo> blocks = 0 ; warnings = 1
+  warning text = "memo: cannot read C:\\Users\\DELL\\AppData\\Local\\Temp\\dsh-59LNun\\memo-probe-u7E2r9\\memo\\p-throwing.md (EISDIR); this turn runs without a memo"
+
+3d the regression this probe exists for — a throwing logger, reached from the catch
+   around the memo read, must not get through assemble():
+  assemble() with a throwing logger = completed
+CHECK 3 pass = true  (3a the probe sees a raw throw = true; 3c production degrades with one warning = true; 3b throwing logger contained = true)
+
+# ALL CHECKS PASS = true

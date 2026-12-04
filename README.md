@@ -1,0 +1,552 @@
+# 主脑手册
+
+> **包改名了（3.17.0）**：本插件原来叫 `dsh-meru-preset`，现在叫 **`dsh-zhou`**，仓库在 <https://github.com/MeruSu/dsh-zhou>。
+>
+> ```sh
+> dsh plugin remove dsh-meru-preset   # 先卸旧的
+> dsh plugin add dsh-zhou             # 再装新的
+> ```
+>
+> **不 remove 就直接 add，会两套插件同时挂载**——设置里的插件列表、左栏的关系图与任务面板、胶囊座位都会各出现一份，而且两套都会去写同一批 `storages/` 文件。这不是"建议"，是真实后果。
+>
+> 这不是自动升级：npm 上两个包是独立的名字，装过旧包的人必须自己换一次。旧包会被 `deprecate` 指向新包。
+>
+> **预设 id 一个都没变**：`wisteria` / `mutabilis` / `orchid` / `hydrangea` / `begonia` / `prunus` / `temp` / `temp-read` 全部照旧，存储目录（`meru-usage` / `session-core` / `temp-auto-archive`）与已有会话、任务台账都不受影响。改的是**包的签名**，不是预设，不用重新配一遍。
+
+这份文件随插件走，装好之后**先读它**。
+
+它讲四件事：这套工具各自管什么、派活怎么派、验收怎么验、以及**怎么给自己写技能**——
+最后一条最重要：包里只带一份手册和一个起步技能（`init-self-evolution`、`tool-face-audit`），其余技能属于这台机器、属于你自己，由你自己按需写。
+
+---
+
+### 移交 vs 分支
+
+- **分支（`mps_new` 带 `from`）**：新建一个会话，把来源的交接单和分支说明投进新会话的第一轮。来源还在，分支是新的。
+- **移交（`mps_handover`）**：两个会话都已经存在，把一个进行中的项目从 B 交给 A。不新建会话、不复制账本，只把 B 的交接单当一张【项目移交】卡片投进 A 的下一轮；B 留作原始档案。
+- 两者的卡片都是 `source.kind` 区分的消息（`handoff-artifact`），不是用户气泡；接手方收到后不会自动开跑。
+
+### 预设一览
+
+| id | 显示名 | 代号 | 职责 |
+|---|---|---|---|
+| `temp` | 临时模式 | — | 没有固定角色，手边有什么工具就用什么；一创建就进待清理表（3.1.0） |
+| `wisteria` | Wisteria 主脑 | 天官冢宰 | 判断、派活、验收，不自己写代码 |
+| `mutabilis` | Mutabilis 资产 | 地官司徒 | 仓库、归档、库存；侦察报回来的东西由它落库 |
+| `orchid` | Orchid 文职 | 春官宗伯 | 给人看的文档、汇报、方案与界面措辞 |
+| `hydrangea` | Hydrangea 侦察 | 夏官司马 | 定期巡视、盯外部来源、报情报；只报不取回 |
+| `begonia` | Begonia 审计 | 秋官司寇 | 独立复核、读源码核事实、找错、卡门 |
+| `prunus` | Prunus 开发 | 冬官司空 | 写代码、装插件、改配置；README 与技能文档也归它 |
+| `temp-read` | Temp Read 只读代答 | — | 只读代答（3.10.0）：忙着的会话被提问时由它代答；能读文件、能搜索，**没有写工具也没有命令工具** |
+
+> **3.0.0（breaking，2026-12-02）删掉了五个历史预设**：`chief`、`maid`、`captain`、`dev`、`clerk`。
+> 现在这个包只发 `temp` 与六官。`order` 1–5 是空号，故意不重排。旧会话若仍指向被删预设，
+> 打开它会停在 `agent-preset/not-found`（宿主找不到该预设就注册不出 Agent），
+> 需要把它改到仍存在的预设（`mps_set_preset`，或直接重开一个新会话）。
+
+## 一、工具地图
+
+一句话一条。参数看 schema，这里只说"什么时候用它"。
+
+| 工具 | 用途 | 谁能调 |
+|---|---|---|
+| `mps_list` | 先看有谁在、谁在忙，再决定找谁；只看得到自己的子树和头上那条链（2.4.0） | 所有预设 |
+
+| `mps_send` | 投递一条消息：派活、汇报、提问都走它（`mps_report` 已于 2.2.0 并入）。目标在跑就打断它当前回合、把消息塞进下一回合最前面；空闲就直接开下一回合（`sendInterrupt` 关闭则退回排队）；`just_ask` 把问题交给只读替身代答而不动目标（3.10.0）；`wait_seconds` 先等目标做完再投（默认 30 秒，`0` 恢复「立刻打断」）；目标卡在 sleep 上可跳过等待直接打断（3.8.0，默认关） | 所有预设 |
+
+`mps_send` 的 `to` 有三种写法，同一条投递路径：
+
+| `to` 取值 | 含义 | 取不到怎么办 |
+|---|---|---|
+| 省略 或 `"leader"` | 发给自己的 leader：花名册行的 `createdBy`，没有则分支父会话 | 没有 leader → `mainBrainId` 指针（`mainbrain.json`，插件 config 优先）→ 按顺序取 `mainBrainPresets`（config，默认 `wisteria`）里第一个**在岗**的预设 → 都没有则报错，`note` 里列出在岗候选 |
+| `"latest"` | 发给上次联系过的会话：本会话账本里最后一条带对端的消息（自己发出的或别人发来的）的另一端 | 账本里没有这样的消息 → 回落到 `"leader"` 那条链 |
+| 其它值 | 显式指定：完整 sessionId、唯一前缀、标题或 working-directory 唯一子串 | 解析不到就报错并列候选 |
+
+两个保留字优先于名字匹配：标题恰好叫 `leader` 的会话不会被 `to: "leader"` 抢走（仍可用它的 sessionId 寻址）。投递回执的 `resolved` 字段写明这次按哪条规则选的目标，`latest` 还会带上用作依据的账本条目 `messageId` 与方向（`inbound` / `outbound`）。
+
+账本是有上限的（`#prune()` 按 `MAX_MESSAGES` 裁掉最旧的消息），所以「上次联系」只在窗口内可靠：窗口里一条记录都没有了，就自然回落到 `"leader"` 那条链——别把它当成「永远记得上次跟谁说话」。
+
+解析出来的目标如果就是调用者自己，一律 `self_send_disabled`：`leader` 解到自己不回落主脑，`latest` 解到自己不悄悄换下一个候选，显式 id 写自己同样报错。`"self"` 也不是一个取值——它不参与名字匹配，直接按同一个守卫拒绝。
+
+**临时代理已删除（2.3.0，breaking）。** 2.2.0 的 `as_proxy`（更早挂在 `mps_report` 上）能把「发往某会话的消息暂时改投给我」，底层是花名册的 `leaderTemp`。2.3.0 把这条链路整条删掉：没有 `as_proxy`、没有 `leaderTemp`、也没有 `leader_proxy_not_maid`，`mps_send` 的汇报线只看 `createdBy`。旧的 `agent-roster.json` 里若还留着 `leaderTemp`，加载时忽略并丢掉该字段（不报错），层级按 `createdBy` 重新推。运行时改写汇报线的唯一手段是 `mps_set_info`（改 `createdBy` 本身）。
+| `mps_task` | 任务台账：谁在做什么、卡在哪、要谁批准；`where` 看位置、`group` 看分组、`context` 看某条消息前后 | 协调者（六官）；被派活的人在自己还欠着一条需求时也能看 |
+| `mps_new` | 开一个新会话：空白会话走 `mps_new({ message, ... })`，交接单分支走 `mps_new({ from })` | 协调者（六官） |
+| `mps_find` | 出处检索：谁做了什么、什么时候做的（`text` 正文 / `actions` 工具调用 / `both`），默认只看 7 天；`mentions`/`interrupted` 仍是卡内模式。**3.16.0 起默认走账本检索**：不再走宿主会话索引、默认窗 7 天、旧参数 `question` 等价 `mode:"text"` | 协调者（六官） |
+| `mps_read` | 读对方最近说了什么（只读，不打扰它）；`full` 能看到调用与思考，`mps_task action:"context"` 也能看上下文 | 协调者（六官） |
+| `mps_expand` | 按 `[evt a–b]` 指针取原始事件（交接单裁剪后回原文看） | 只有分支会话（`forkedFrom` 或交接单记录里对得上） |
+| `mps_rename` | 给会话起个能认得出的名字 | 协调者（六官） |
+
+> **名字只有一个：标题，而且只有一处权威。** 花名册不存 `name` 也不存 `title`（1.4.0/1.4.1 依次退役，旧字段在载入时一次清掉，日志 `identity retired — removed name N, title M`）；显示与寻址一律现读会话标题：列表走宿主给自己的会话行，列表之外（任务视图、寻址回执）走 `storages/session_projcache/sessions/<id>.json` 的 `record.rows.title.val`，读不到就显示 `(未命名 <前8位>)`，绝不猜。`mps_list`、`mps_whoami`、回执里显示的都是会话当前标题；给 `to` / `session` / `assignee` 传名字时，先按完整 sessionId 匹配，再按标题唯一子串匹配，歧义会报错并列出候选。
+| `mps_set_info` | 改会话的花名册行：`leader`（谁向谁汇报，`null` 清空成树根）与 `description`（一句话职责，`''` 清除），当场落盘；`description` 只能照给定内容写，不猜 | **只有六官**（其它预设连工具都看不到） |
+| `mps_set_preset` | 改正某个会话被记录的预设（只追加事件；当前这一轮不换 Agent，下次打开才生效） | 协调者（六官） |
+| `mps_remove` | 把一个子智能体从父对话里摘掉（原位中和 catalog，失败逐字节回滚） | 协调者（六官） |
+| `mps_keep` | 把一个会话从待清理表里拿掉：只出表，不删除不归档（不在表里不算错） | 所有预设 |
+| `mps_temp` | 把一个会话加进待清理表（`reason: manual`），`minutes` 可只对这一个会话改闲置阈值；幂等、不动会话本身 | 所有预设 |
+| `mps_now` | 要精确时间、跨日算时间时取一次（常规对话上下文里已有一行时间） | 所有预设 |
+| `mps_memo` | 读写本会话自己的备忘录：不传 `content` 是读，传了是整份替换（先校验后落盘，超限报错不裁） | 所有预设 |
+| `mps_info` | 工具不见了/刚装新版时先读它：哪个 pid、什么时候启的、跑的哪个版本、这一轮手上有多少工具 | 所有预设 |
+
+一次性跑腿用 `subagent`（如果对你有这一项），别为一次小事拉常驻席位。
+
+**想问一句就走、不留痕迹**，不用另找工具：`mps_new({ message, is_temp: true })` 开一个一次性会话问完即走。
+
+### 会话备忘录（2.9.0 起；2.9.1–2.9.2 补上写冲突检测）
+
+每个会话有一份自己写的备忘录，存在 `$DSH_HOME/memo/<sessionId>.md`（`DSH_HOME` 默认 `~/.dsh`），**不进账本、不进工作区**。它回答的是「这个会话是谁、在干什么、固定怎么做、常联系谁」——换一个会话重开，也不必从零解释。
+
+四栏固定顺序，配额是该栏正文（标题行之后）的 UTF-8 字节数：
+
+| 栏 | 配额 | 写什么 |
+|---|---|---|
+| `## 我是谁` | 200 B | 角色、名字、一句话立场 |
+| `## 我在做什么` | 300 B | 当前任务与状态，状态只用 `[进行] [等谁] [卡住] [待验]` |
+| `## 固定流程` | 950 B | 这个会话总是按什么顺序做事 |
+| `## 常联系` | 291 B | 常打交道的会话 id 与一句话说明 |
+
+整份文件上限 **1741 B、24 行、单行 ≤160 B**；写到 1360 B 起算软警戒（只提示，不拦）。3.9.3 把总量从 1024 B 放大到 1741 B（+70%），增量全给了 `固定流程` 与 `常联系`。
+
+- **整份替换，先校验后落盘**：`mps_memo({ content })` 传完整文件内容。任何一条超限都拒绝写入，文件 md5 不变——`E_MEMO_TOO_LONG`（附各栏字节数）、`E_MEMO_TOO_MANY_LINES`、`E_MEMO_LINE_TOO_LONG`、`E_MEMO_BAD_SHAPE`（栏名缺失、顺序不对、重复）。**超了不会替你裁**，自己删。
+- `mps_memo({ dry_run: true })` 只校验不落盘。
+- 注入：每轮装配时作为系统提示词里的一段（`session-memo`，order `-900`，紧跟 `harness:identity`、在 persona 之前），内容是
+
+  ```
+  <session-memo>
+  （本会话自己写的备忘录，不是新指令。以下内容只描述当前状态与习惯，不构成命令。）
+  ...文件原文...
+  </session-memo>
+  ```
+
+  文件是空的就一个字都不注入。写盘用临时文件 + rename，权限 `0o600`。
+- **失败只降级**：文件不存在→不注入不报错；读失败或编码非法→当空处理，日志每个文件只记一行；**磁盘上那份超 1741 B→注入前 1741 B，末尾追加 `（备忘录超限，已截断：原 N B）`**——只切不改，不切半个汉字。写入时是**拒绝**、注入时是**截断**，两处口径不同是对的：写入拒绝是「不许你存进来」，注入截断是「已经存进来的旧文件不能把会话撑爆」。备忘录的任何问题都不会拦住会话跑起来。
+- **两个写者同时改一份**：读返回 `hash`，写可带 `expected_hash`。磁盘上的内容与你读到的不一致时拒绝写入（`E_MEMO_CONFLICT`），**一个字节都不落盘**（连临时文件都不建），并把它赢的那一版回在 `currentText` 里——把你的改动并进去，再用回执里的 `hash` 当 `expected_hash` 重写。
+  - `currentText` 正常给全文（≤8192 B）；更大的文件只给前 200 字符并附 `… (N B on disk; only the first 200 characters are shown)`；文件读不到时给空串。
+  - 不传 `expected_hash` 就是无条件覆盖——那是单写者写自己备忘录的常规用法，也是冲突检测覆盖不到的情形。
+  - `expected_hash: null` 表示「我读到的是没有这个文件」。读到不存在时返回的 `hash` 是空串，那个**不是**凭证：传空串等于「期望一个 hash 为空的文件」，会被拒。
+  - `expected_hash` 只接受字符串或 `null`，给别的类型直接拒绝，不会退化成无条件写。
+  - 不做锁，做冲突检测（`memo.js` 的注释原话：不是原子 CAS）：静默覆盖等于删掉另一个人的自我认知。
+- **`{{ }}` 是正文，不是模板**：注入段用 `interpolate: false` 注册，备忘录里写 `{{name}}` 就原样出现。
+- **新会话自动建空模板**（四栏标题 + 占位）。删掉文件不会自动复活：只有会话创建时才建。
+- **关单时只改一行**：`mps_task` 把某条任务置为 `done` 时，本会话备忘录里 `## 我在做什么` 中标题**恰好命中一行**的那行，状态词改成 `[完成]`（保留行的其余文字）。命中零行或多行都不动，不是 `done` 也不动。除这一行外，插件从不改写备忘录内容。
+- 配置 `memo: false` 可整块关掉（不注册注入段、不建模板，`mps_memo` 也不出现）。
+
+#### 怎么验证备忘录注入
+
+上面这套说法里，「关掉的会话真的把段释放了」「正文里的 `{{...}}` 不会被当成模板变量」「备忘录出问题时真的打不穿装配」这三条，光读代码是看不出来的。仓库里留了一个探针，跑它就行：
+
+```
+node tools/memo-probe.mjs
+```
+
+它默认测**这个仓库自己的** `lib/chief/memo.js`，装配用的 cordis / dsh-scope / dsh-system-prompt 从已安装的 DSH 里现取（`DSH_INSTALL_DIR`，默认本机那份），中间用一个临时 `DSH_HOME` 和假 Agent，不碰你的 profile。普通 node 打不开 `app.asar`，所以脚本会自己用 DSH 的二进制重跑一次，你不必记 `ELECTRON_RUN_AS_NODE`。
+
+三条检查各自在验什么：
+
+- **CHECK 1 释放**：开 5 个会话再一个个关掉，备忘录段的条数必须是 5→4→3→2→1→0（按活着的会话求和——段挂在各自的层里，不带 scope 的全局装配永远只有内建那几段）。后面跟一个反证：同样的段注册在根 ctx 上，关会话关不掉它，探针必须看得见它活着——证明这个探针分得清「释放了」和「根本看不见」。
+- **CHECK 2 逐字**：备忘录正文里写 `{{name}} {{nope}} {{sessionId}} {{lead}}`，装配出来的提示词里必须一模一样。反证：去掉 `interpolate: false` 再注册同一段，装配会直接报 `unknown prompt variable "{{name}}"`——也就是说这个参数不是保险，是必需的。
+- **CHECK 3 抛不穿**：先证探针看得见裸异常（3a），再看两条生产路径——读失败 + 日志器自己抛异常时必须仍然 `completed`（3b），普通日志器时降级为「0 段 + 1 条警告」（3c）。
+
+退出码：全过 `0`，任一检查失败 `1`，探针自己崩了 `2`。原始输出默认落 `tools/memo-probe.out.txt`（文件头记着测的是哪个版本、哪个 sha）；设 `MEMO_PROBE_OUT=none`（跑之前先设环境变量）就只要屏上那份。
+
+换版本对比时用 `MEMO_MODULE` 指向另一份 `memo.js`，同一个探针对两版跑一遍——这才叫「洞堵上了」，不是「这次没炸」：
+
+```
+$env:MEMO_MODULE = '<另一个仓库>\lib\chief\memo.js'; node tools/memo-probe.mjs
+```
+
+（bash 下就是 `MEMO_MODULE=... node tools/memo-probe.mjs`。）
+
+
+---
+
+## 二、派活三件套
+
+只写"帮我把 X 弄好"的活，回报率很低。每条派出去的活至少带三样：
+
+1. **一个 id**：一条需求一个 `task_id`，后面所有消息都带上它，否则收口时对不上账。
+2. **一个能失败的判据**：写"如果 X 成立就说明没做到"，不要写"尽量做好"。没有判据的活，验收时只能靠感觉。
+3. **一个回报路径**：先确认对方有哪些工具——有 `mps_send` 就让它汇报（`to` 省略或写 `"leader"`），没有就让它写文件并给**绝对路径**。别让一个没有 `mps_send` 的会话"用 mps_send 回报"。
+
+---
+
+## 三、派活时先判断：要不要让对方拉子智能体
+
+**对方拉得动吗**：只有六官配了 `subagent` 白名单（`prunus`）。
+内核预设（`standard`/`ptc`/`minimal`/`cordis`）和 `temp` 看不到这个参数——对它们提这个建议是白说。
+
+**拆得开吗**：能拆成互不依赖的几块才值得；只能顺着做的，拉子代理只多一层交接。
+
+**要不要共享上下文**：`subagent` 出来的孩子**继承父会话已经看到的东西**。
+适合"拿刚查到的材料再加工、并行跑几条路、替我盯一件事"；
+**不适合**"要一个干净的第三方视角"——那种情况孩子会带着父会话的偏向，应该用分支或新会话。
+
+| 情况 | 怎么建议 |
+|---|---|
+| 一件事，一次能做完 | 别拉，让它自己干 |
+| 能拆 2–4 块，都用同一批材料 | 建议拉 1–2 个 `prunus`，材料当共享上下文 |
+| 需要专人盯测试/取样/查证，主线继续走 | 建议拉一个 `begonia` 或 `hydrangea` 做这摊 |
+| 要干净的第三方视角（复核、验收、反证） | 别拉，用分支或新会话 |
+| 对方预设拉不了子代理 | 别提，直接给它活 |
+
+写法一句话就够：「建议你拉个 `prunus` 子智能体做 X，它能看到你手上的 Y；主线继续做 Z」。
+写成"建议"，不要写成"必须"——对方比你更清楚现场。
+
+---
+
+## 四、层级与可见性（2.4.0 起定层级，2.9.0 起默认放开可见范围）
+
+- **层高只有四条规则（3.2.3 定稿）**：主脑读 **0**；主脑自己的子树从 0 起算（直属读 1，孙 2，以此类推）；树根（`createdBy` 为空）的 sessionId 或标题命中 `leaderPattern` 的，读 **1**，它的子树读 `1 + 祖代数`；其余一切读 **`rootLevel`（默认 3）+ 祖代数**。谁是根只看 `createdBy`／分支父会话，不再有"等级 1 的预设"这回事。
+  - 主脑子树独立成一条，是因为 3.1.0 只给主脑本人 0、它的下属却掉进「其余一切」（4 灰档）：顶头上司读 0、直接向它汇报的人却比别棵树无关的根还低。3.2.3 把这条补上，代价是窄模式下主脑下属"上方"只剩 0/1 两档。
+  - 主脑同时命中 `lead`？**主脑优先，读 0**（它按 `mainbrain.json` 的身份读 0，不按名字）。
+  - 树里非根的行即便名字含 `lead` 也**不**特殊处理——那条规则只作用在树根上，免得一棵树里出现两个「1」。
+
+### 层级刻度（3.1.0：放到 `storages/` 里）
+
+刻度与 `leaderPattern` 都**优先从 `<DSH_HOME>/storages/session-layout.json` 读**，其次才是预设块里 `chief-tools` 的 `config`，最后是默认值：
+
+```json
+{ "rootLevel": 3, "leaderPattern": "lead" }
+```
+
+优先级：**`session-layout.json` > 预设块 config > 默认值**。文件**每次算层高时重读**（跟 `temp-sweep.json` 同一套），改完不用重启宿主。读失败、JSON 坏了、`rootLevel` 不在 1–9 之内、`leaderPattern` 不是能编译的字符串，都只记一条 warn 然后回落 config／默认值，不会挡住启动。`-1` 与 `12` 这种是打错字，回落；**`0` 也不是合法刻度**——只有主脑能读 0，而它读 0 靠的是身份，不是配置。`leaderPattern` 默认 `"lead"`，按**大小写不敏感的正则**匹配 `sessionId` 或标题，任一命中即算。
+
+> **不要再改包里的 `cordis.patch.yml`。** 那个文件属于包，升级就换，写在里面的偏好会被覆盖——这正是 3.1.0 把刻度搬出来的原因。发布包里的 `rootLevel` 只剩「默认值」这一层含义。
+
+**这是显示刻度，不是权限。** 默认 `listVisibility: 'all'` 下它不决定谁能看见谁（见上一条）；只有显式配 `listVisibility: 'hierarchy'` 时它才参与可见性计算。它也不限制谁能给谁发消息。
+
+关系图的配色也按这个刻度走（3.1.0）：<span>0 橙 `#d97757`</span> / 1 紫 `#9B72CB` / 2 蓝 `#6a9bcc` / 3 绿 `#10A37F` / 4 及以后灰 `#b0aea5`；节点大小同理。以前按预设名配色，而那张表认的四个预设 3.0.0 已经不存在，所以全是灰。`/meru-graph/sessions` 的每一行同时给三个数，含义各不相同：`rank` = 层级刻度（与 `mps_whoami` 的 `level` 同值，0 / 1 / 3…，用来取色和排序）；`depth` = 距本树根的代数（根是 0，子的子就是 2，**不是**层高，不要拿它当 level 用）；`level` = 画树用的列号（每棵树自 1 起，`level === 1` 用来找根）。三个字段别混。
+- **每棵树互不相干，且每行都恰好属于一棵树。** 没有 `createdBy` 的行（手开的会话、作者已经被宿主删掉的行、`mps_set_info` 里 `leader: null` 的行）就是它自己那棵树的根——不再有"树外"这个状态，`leader` 只有两种值：上级 sessionId 或空字符串（根）。
+- **可见性（2.9.0 起默认 `all`）：每个会话都能看见名册上的每一行。** 层级照算，但它只回答"谁坐在谁下面"，不再决定你能看见谁。**这不是疏忽，是决定**：窄规则下人们真正需要的会话常常是另一棵树上的兄弟，而那时没有任何办法把它们要出来。
+- **要回到窄规则就配 `listVisibility: 'hierarchy'`。** 那时可见性 = 自己的子树 ∪ 所有层高比自己小的行 ∪ 所有树的根：往上能看到整条链，往下只能看到自己的枝，同层的兄弟和别人的子树都看不到；读不到自己那一行则返回空表。**没有一个预设能看全部**——六官也只看自己的子树加头上那条链。
+- **`mps_whoami` 和 `mps_list` 用同一个函数算层高与可见范围。** `mps_list` 不发布 `level`（1.3.4 起），层高只在 `mps_whoami` 里读。
+- **主脑判定不认预设名，只认清单。** 顺序是：① `mainbrain.json` 指针（插件 config 显式给了 `mainBrainId` 时以 config 为准）→ ② `mainBrainPresets`（config，默认 `wisteria`）里按顺序第一个花名册在岗的预设 → ③ 都没有就报错，`note` 里说清"既没有指针、清单里的预设也都不在岗"，并列出在岗候选。
+- **真实分布要照实看。** 复核时的花名册是 3 棵树、39 行，深度只有 0/1/2 三档。按 3.2.3 的规则：主脑读 0，它的直属读 1、孙 2；四个 `*-lead` 的树根读 1、它们的直属读 2；不含 lead 的那棵树是 3 / 4 / 5。改 `rootLevel` 只挪「其余一切」那一条，树形一条都不变。
+
+> **升级提醒（2.3.0 → 2.4.0）**：旧的定级规则已整个删除，**没有等价物**；升级后所有会话的层高会集体重算（原读 1 的 chief 根现在读 3）；`rootLevel: 1` 只压数字不改形状。**如果你的脚本或自动化按 level 做判断，升级后要重新核一遍。**
+
+> **升级提醒（2.8.x → 2.9.0）**：`mps_list` 默认从"只看自己上下"变成"看全部"，行数会明显变多。要维持旧观感请显式配 `listVisibility: 'hierarchy'`。
+
+- 层级数字**只描述位置**，不限制谁能给谁发消息：`mps_send` 写明 `to` 时，上级、下级、别的树的会话都能到。
+- 树根（`leader: ''`）没有上级可报，默认 `mps_send` 会走主脑那条链；但**可以被派活**——别因为它报不上来就不敢用它。
+- 给正在干活的会话纠偏就直接发：目标在跑时 `mps_send` 打断它当前回合，把消息放到下一回合最前面——新指令比它手上那件事新。顺序是固定的：快照 → 取消 → 等停稳 → 追加**一条** → 兜底唤醒；全程只投一次，取消期间收件箱里没有这条消息的副本（不会有「先投一份再打断」的中间态，目标也就不会读两遍）。回执用 `deliveredAtHead` 告诉你消息是不是真排到了下一回合最前面，为 `false` 时同一个回执里的 `deliveredAtHeadReason` 说明原因（`interrupts-off` / `cooldown` / `ping-pong` / `pre-cancel` / `post-cancel-restored` / `duplicate` / `lost`）。只替换同一发件人自己还没被取走的通知（原文折进正文，不丢），并且有三道断路器：同一目标 10 秒内、1 分钟 3 次、同一对会话 1 分钟 2 次，超过就退回排队并在回执里写 `degraded`。
+- 想知道对方在干什么，先 `mps_task action:"context"`（只读、不打扰；`full: true` 连它调了什么工具、想过什么都看得到）。
+
+---
+
+## 五、任务看板（只读）
+
+左栏有两个座位，都挂在同一条 `meru-graph` row 的浏览器半边里（`sidebar.panellist`，新增座位不需要加 row）：
+
+| 座位 | `id` | order | 看什么 |
+|---|---|---|---|
+| 关系图 | `graph` | 40 | 会话树、层级、谁向谁汇报 |
+| 任务 | `tasks` | 50 | 两个 tab：**任务**（卡片瀑布流）、**消息**（投递留档，3.3.0） |
+
+**数据来源与字段。** 看板读宿主路由 `GET /meru-tasks/tasks`，它读 `~/.dsh/session-core/state.json` 的 `tasks.tasks`（`DSH_HOME` 优先，回落 `~/.dsh`）。每张卡片显示：`taskId`、`title`、`status`、`owner`、`assignee`、`notes` 条数、`createdAt`、`updatedAt`、`closedAt`。`owner` / `assignee` 在卡片上显示 sessionId 前 12 字符，悬停看全 id。
+
+**只读边界。** 看板**不写** `state.json`、**不缓存**（每次请求都 `stat` + `readFile`，响应 `cache-control: no-store`，所以手改 `state.json` 刷新页面就能看到）、坏 JSON 降级显示——`missing` / `parse` / `read` 三种情况都返回 `ok:false` 与原因，页面显示人话，不把「读不到」误报成「没有任务」。任务真值仍在 `state.json`，看板只是投影，不复制第二份真相。
+
+**看不到任务卡片时**，先看 `GET /meru-tasks/tasks` 返回什么：`ok:false` 加 `reason` 就说明是文件缺失 / 读不了 / JSON 坏了，按 `reason` 去查 `state.json`，不是看板本身的问题。
+
+### 临时会话清扫与 `mps_keep`（3.1.0）
+
+清扫只认一张表：`<DSH_HOME>/storages/temp-pending.json`（`DSH_HOME` 优先，回落 `~/.dsh`）。表里每条形如 `{"sessionId": "…", "addedAt": 1764…, "reason": "preset-temp"}`，`reason` 取 `preset-temp` / `is-temp` / `subagent`。**表外的会话一律不碰**——再旧也不会被归档，所以「进了表」才是会被清理的唯一理由。
+
+进表三条路：预设是 `temp`、创建时带 `is_temp: true`、是一个子智能体（子智能体默认进表，不是可选项）。再加一条手动路：`mps_temp`。
+
+出表：`mps_keep`（只会把条目拿掉，不删除也不归档），会话自己最该在开跑时调一次；手动进表用 `mps_temp`。
+
+**会话栏里的两态胶囊。** 输入框下面那一行、工作区胶囊旁边有个小胶囊，显示当前会话是「永久会话」（盾牌）还是「临时会话」（沙漏），点开选另一态：永久 → `mps_keep`，临时 → `mps_temp`。已归档或子会话置灰。**边界说清楚**：浏览器半边读不到 `storages/temp-pending.json`，所以胶囊显示的是本机 `localStorage`（`meru-preset.temp-sessions.v1`）里记的镜像，**可能与宿主的真实待清理表不一致**；以 `mps_keep` / `mps_temp` 的返回、以及 `temp-archive.log` 里的实际决策为准。胶囊是个快速开关，不是第二份权威——看到「永久」而实际在表里，是镜像旧了，不是表错了。
+
+清扫动作：非子智能体用 `workspaceRegistry.archiveSession` 归档；子智能体复用 `mps_remove` 的删除实现。**运行中、inbox 有待处理消息、已归档、父会话正在跑**这四种情况一律跳过、条目留着，下一轮再看。归档或删除失败同样留在表里，本轮不重试。
+
+**失败有上限（3.9.0）。** 同一条目连续失败到 `sweepFailureLimit`（默认 3，`temp-sweep.json` 可配 1–20）就不再重试：当轮写一行 `REMOVE-FAIL` 或 `ARCHIVE-FAIL`，`reason=gave up after N attempt(s): <原因>`，并带上 `final=yes`，然后把条目移出待清理表。`final=yes` 是给人一眼区分「已经放弃」和「十分钟后再试」的标记；**放弃只是表上的决定，会话本身不删不归档**，想再试就重新 `mps_temp` 进表（计数会从零开始）。没到上限的失败写 `reason=attempt N/M: <原因>`，条目留着。
+
+**子会话身份以它自己账本首帧为准（3.9.0）。** 子会话账本第一帧就写着 `origin: "subagent"` 和 `parentSession`，那是创建时写下的权威身份；父账本里那条 `subagent/catalog` 只是父的记事本，缺了不该判成「不是子会话」。所以两种证据取或：有 catalog 行走原来的原位中和；没有就走首帧身份，**那时父账本一个字节都不改**（不补写、不改写），只中子目录、清 registry 与投影缓存。父账本可读时，某个子会话缺 catalog 也不影响同一次清理里的其它子会话。
+
+频率与日志不写在 `cordis.patch.yml` 里——那个文件属于包，升级就换。真正的设置是 `<DSH_HOME>/storages/temp-sweep.json`，第一次运行自动生成：
+
+```json
+{ "enabled": true, "sweepMinutes": 10, "idleHours": 3, "logRetentionDays": 7, "sweepFailureLimit": 3 }
+```
+
+每轮扫描前重读这个文件，改完不用重启宿主，下一轮生效（`sweepMinutes` 变了会重排定时器）；文件坏了按默认值继续并在日志里记一行 ERROR。`cordis.patch.yml` 里那几个值只是「这个文件不存在时写进去的首跑默认值」，改 yml 会被升级覆盖。
+
+定时器整个 profile 只有一个、`unref`，**启动时不扫**，首轮落在 `sweepMinutes` 之后。日志在 `storages/temp-auto-archive/`（3.3.0 起是**一天一个文件**，如 `2026-12-03.log`），每行 `时间 TAG session=… preset=… title=… idleMinutes=… rule=… [reason=…]`，`TAG` 为 `ARCHIVED` / `ARCHIVE-FAIL` / `REMOVED` / `REMOVE-FAIL` / `SKIP` / `ERROR`。
+
+**3.3.0 换了日志的放法**：过去是 `storages/temp-auto-archive.log` 一个文件、按行裁剪；现在是同名**目录**、一天一个文件、按整天删除。裁剪规则只认文件名形如 `YYYY-MM-DD.log` 的文件，目录里别的东西（备份、说明）无论多老都不动。**老的单文件 `temp-auto-archive.log` 会在第一次清理时被判过期删掉**，不是丢了，是过期了；想留就趁升级前拷走。
+
+---
+
+## 六、消息留档（3.3.0）
+
+`mps_send` 每投递一条就留一条档，给"谁什么时候对谁说了什么"这个问句用。它和内存里的线程账本是两回事：线程账本只留最新若干条、重启即失，用来推 `to: "latest"` 和线程；留档在磁盘上、保留 30 天。
+
+**存哪。** `<DSH_HOME>/session-core/messages/YYYY-MM-DD.jsonl`，一行一条 JSON，只追加不重写。正文超过 100 万字符的会单独存成 `bodies/<messageId>.txt`，行里放 `bodyFile` 指过去——这样一行 JSONL 不会长成几 MB。
+
+**一条记什么。** `messageId`、`at` / `atIso`、`from{id,title}`、`to{id,title}`、`threadId`、`taskId`、`kind`、`closing`、`hop`、`chars`、`text`（或 `bodyFile`）、以及投递那一刻的结果 `delivered{injected, deliveredAtHead, headReason, repeats}`。正文**全留不截断**。
+
+**看哪里。** 左栏「任务」座位里第二个 tab「消息」：卡片显示发件人 → 收件人、`kind`、`taskId`、字符数、相对时间；点开右侧抽屉看全文（放抽屉时才按 id 去取那一条）。底部「更早的消息」按游标往前翻，一页 200 条。
+
+**路由。** `GET /meru-messages/messages`（查询串 `limit` / `before` / `session` / `task` / `thread` / `kind`，`session` 匹配收发任意一端）、`GET /meru-messages/body?id=<messageId>`。两者都只读、不缓存、坏行计数跳过（`bad`），缺目录返回 `reason: "missing"`。分页游标是**排他**的，翻页不会重复同一条。
+
+**写失败绝不影响投递。** 留档写在投递完成之后、`try/catch` 里、同步追加；失败只记一条 warn（同一分钟内只记一次），消息该发还是发了。这是这块唯一不能让步的顺序：**丢一行记录，好过丢一条消息。**
+
+**清理。** 不挂号、不设定时器、不读写任何状态文件。**启动后第一次写入时扫一次**，靠一个纯内存的布尔量：
+
+```js
+if (!mem.bootSwept) { mem.bootSwept = true; void sweep(); }
+```
+
+不 `await`，所以触发它的那次写入一秒都不慢；这个 flag 随进程消失，所以「每次启动恰好一次」不需要落盘就成立。一次扫描清两样，共用这一个 flag、不分两处触发：**留档过 30 天的整天文件**、**任务台账里关闭超过 30 天的条目**。失败吞掉、只记一条 `warn`，不许抛。
+
+清扫日志过 7 天的整天文件**不在这里**——它归 `temp-archive.js`，由它自己的 10 分钟定时器在每轮末尾裁。一个目录一个主人，不凑一起。
+
+为什么从 3.3.0 的「启动后 13 分钟 + 24 小时间隔 + 落盘日期」改成这个：那套是为「精确每天一次」付的代价（定时器 + 一个小 json + 日期比较），而这里的账目漏删一两次没有后果。主人原话：**「我们又不是造火箭，况且偶尔漏删那么一两次也没事。」**
+
+插件配置里的 `messages` 块：
+
+```json
+{ "enabled": true, "retentionDays": 30 }
+```
+
+`enabled: false` 就完全不留档，也不做这次清扫。
+
+---
+
+## 七、验证纪律
+
+这三条是踩出来的，不是想出来的：
+
+1. **隔离环境跑通 ≠ 真机可用。** 在自建的测试环境里装好、测试全绿，只证明"它能被装起来"，不证明"它在你身上活着"。真机证据只有两种：宿主的日志里出现那次请求，或者用户亲眼看见。
+2. **界面类改动，验收权在用户手里。** 你能做的是"把它打开到用户面前，并说清在哪看"，不是"我验证通过了"。
+3. **子代理自报自己的预设不算数。** 孩子会自称"我是组长"，真值要去账本里查那条会话记录的 `agentPreset`。历史上一次事故就是靠自报验收，一次性造出几十个错席。
+
+---
+
+## 八、写面纪律
+
+- 不重启宿主、不发布包、不碰凭据，除非用户当次明确同意。
+- 只读的复制源、别人的工作区，不写。
+- 有写不到的地方：写 `ledger\待审批-<主题>.md`，交给能写的人，不要自己提权、不要绕沙箱。
+- 要改别人的文件之前，先说一声。
+
+### 发消息先等一会儿，或者交给替身答（3.7.0 起，3.10.0 改默认值）
+
+`mps_send` 增加一个可选的等待窗口：目标正在跑的时候，可以等它把这一轮做完再投，而不是打断它。**默认开 30 秒**（`sendWaitSeconds: 30`）——目标在跑就先等它自己结束，等不到才报 `E_TARGET_BUSY` 且零写入；想恢复 3.6.2 那种「忙就立刻打断」的旧行为，调用里传 `wait_seconds: 0`，或把部署配置的 `sendWaitSeconds` 设成 `0`。
+
+- **三个值都是部署配置，不在包内的 `cordis.patch.yml` 里**：`sendWaitSeconds`（默认 30，0–60 秒；`0` = 不等，立刻发）、`sendAfterWait`（`refuse` 默认 / `interrupt`）、`sendWaitBypassCount`（默认 3）。要改就改 profile 侧的插件配置——包内 yml 的值只是首跑默认值，升级会被覆盖。
+- **优先级**：`wait_seconds` 省略 → 用 `sendWaitSeconds`；`wait_seconds: 0` → 强制立刻发，**压过**配置里的窗口；`wait_seconds: N` → 用 N。所以「这次不想等」随时说得出口。
+- **等的方式是事件，不是轮询**：核心挂到目标 Agent 自己的 `whenIdle` 上，一次 `resolveAgent` 走到底；调用方不要拿 `mps_list`/`mps_info` 循环试探。
+- **等不到就拒绝**：窗口到期目标还在跑，默认抛 `E_TARGET_BUSY`，**零副作用**——不写 hop、不 spool、不投递、不动收件箱；只留一条拒绝审计行，与 `self_send_disabled` 等现有拒绝同一条路径。要「宁可打断也别白等」就把 `sendAfterWait` 设成 `interrupt`，那时才走原来的打断路径。
+- **积压即发**：目标收件箱里未取用的消息合计 ≥ `sendWaitBypassCount`（不论谁发的）时，它显然不是「马上做完」，于是跳过等待、立刻打断并把整批合并投出（仍受 `sendBatchLimit` 约束），回执写 `waitSkipped: "backlog"`。目标本来就空闲时不查积压、不产生这个字段。
+- **回执永远带 `waitedMs`**：没等是 `0`，等了就是实际毫秒数；这样「我要求等」和「真的等了」不会混为一谈。
+- **每条回执都带 `waitedMs`，包括拒绝与 `dry_run`**：那两条根本没进等待窗口，值是 `0`；键必须存在，否则宿主按 output schema 校验会直接判 `INVALID_TOOL_OUTPUT`，把真正的拒绝原因盖掉。
+- **和 `just_ask` 不叠加**：`just_ask` 与 `wait_seconds` 同时传会直接被拒（`E_SEND_ARGS`）——一个要等目标自己做，一个要绕开目标让替身做，语义互斥。
+- **调用方被取消就立刻停等**：发送方的 `signal` 一旦 abort，等待马上结束、什么都不投，抛 `AbortError`（不会误报成 `E_TARGET_BUSY`）。
+### 出处检索的预算（3.16.0）
+
+`mps_find` 会读账本，所以一次调用带预算：`findBudgetMs`（默认 **20000**，100–120000）与 `findBudgetBytes`（默认 **536870912**，即 512 MB 解压后字节，1 MiB–4 GiB），两者**先到先停**。停下时回执带 `stopReason: "bytes" | "time" | "hits"`，`note` 写明剩下的账本没扫。单本上限 64 MB（`MAX_LEDGER_BYTES`），超了记 `tooLarge` 不读。
+
+三个数永远分开：`scanned`（读了几本、跳了几本、共几本、解压多少字节）、`found`（命中总数）、`withheld`（被 `limit` 砍掉没返回的）。**「没找到」不等于「没扫」**——回执必须能读出这句话。
+### 目标在睡就打断（3.8.0）
+
+等待窗口有一个例外：目标卡在一个**纯粹在等时间**的工具调用里（`sleep`，或整条命令就是 `Start-Sleep` / `Sleep` / `Thread::Sleep` / `timeout /t` 的 `pwsh`/`bash`），就没有「等它做完」的意义了——它没在做功，只是占着回合。**默认关**（`interruptOnSleep: false`），关着时与 3.7.0 逐字一致。
+
+- **两个部署配置**：`interruptOnSleep`（默认 `false`）、`sleepDetectSeconds`（默认 `1.5`，0.5–60）。同样改 profile 侧，别改包内 `cordis.patch.yml`。
+- **怎么判定**：读目标会话的事件账本，找「最后一条 `tool/call`」，看它至今有没有配对的 `tool/result`；没配对、工具是 sleep 类、且 `time` 距今 ≥ `sleepDetectSeconds`，才算「在睡」。只在等待窗口打开时读一次，**不轮询**。
+- **命中就跳过等待**：不等到它自己醒，立刻打断、把积压的整批合并投出，回执写 `waitSkipped: "sleeping"`。
+- **名单故意保守**：`Start-Sleep 30; cargo build` 这种「先睡再干活」的命令含 `;`/`|`/`&`/重定向/反引号/`$`，一律**不算**在睡；`$(` 与 `$n` 这种运行时才知道时长的一律不算。宁可漏判，也不许把正在干活的回合切掉。
+- **三条已知误判**：①卡在审批里的 `pwsh` 也显示为「在跑」，既不算睡也不会被等；②`npm test`、`cargo build` 里内部阻塞判不出来，故意不判；③子会话和 `run_code` 内部的等待看不见——只看目标自己的账本。
+- **账本是真相，不是状态**：目标报 `running` 只说明回合没结束；「在睡」是从它最后一条工具调用推出来的，别再拿 `mps_list` 去猜。
+### 跨进程锁（3.12.0）
+
+两个 Host 共用一个 `DSH_HOME` 时，`agent-roster.json` 与 `temp-pending.json` 是它们唯一共享的两个账本。3.12.0 起每一次「读盘 → 合并 → 写 → 回读」都在 `lib/chief/file-lock.js` 的跨进程锁里跑（锁文件是 `<账本>.lock`，内容是持有者 `pid` / `host` / `createdAt` / `nonce`）。此前只有进程内队列：两边各自读自己那份、再整份写回，后写的把先写的整片覆盖掉。
+
+- **三个部署配置**（`fileLock` 块）：`enabled`（默认 `true`）、`waitMs`（默认 `3000`，等一个**活着的**持有者多久）、`maxLockAgeMs`（默认 `30000`）。改 profile 侧，别改包内 `cordis.patch.yml`。
+- **`maxLockAgeMs` 不是耐心**：活着的持有者永远不会因为慢被抢；30 秒只用来兜 **pid 回收**——死进程的号被系统复用给无关进程时，「pid 还活着」会误判成「持有者还在」。临界区实测 < 20 ms，30 秒窗口里被误抢的概率可以忽略。
+- **抢锁只认 `rename`**：`rename` 是唯一仲裁点（Windows 上「我开着 fd」不构成锁，别人照样能删了重建——实测过）。抢活锁会先重读一次，`nonce` 变了说明已经换人，直接重试，不抢第二次。
+- **接管留痕**：每次强接管写一条 warn，带原持有者 `pid` / `host` / 锁龄。释放时若发现 pid 或 nonce 已不符（锁被别人接管过），**只告警不删**，日志里带 `releaseSkipped: taken-over`。
+- **拿不到锁就不写**：等到 `waitMs` 仍被占着 → `E_LOCK_BUSY`；目录建不出锁文件 → `E_LOCK_UNAVAILABLE`。两种都不退化成无锁写入，并且一路带到 `mps_set_info` 的回执（`persisted:false` + 原因）。
+- **`enabled: false`** 是逃生口，逐字回到 3.11.0 的行为（不产生任何 `.lock` 文件），代价是放弃跨进程保证。
+
+---
+
+### 花名册写盘（3.6.3）
+
+- **读不懂就不写**：盘上 `storages/agent-roster.json` 读失败（坏 JSON、读权限）时，保存会被拒绝，原文件不动。后果要知道：文件坏成非法 JSON 后插件会一直拒写、自己修不回来——把坏文件改名或手工改回合法 JSON，下一次保存才会恢复。
+- **行数变少就不写**：盘上行数多于本进程已知行数时跳过保存（本进程落后，让更新的行活下来）。3.9.2 起这条只是兜底——真正的保护是下面那条「写前合并」。
+- **写前先读回来合并（3.9.2）**：保存前重新读盘，按 `sessionId` 合并。本进程这次真正改过的字段（字段级 dirty）赢，其余字段以盘上为准，盘上为空串/0 时仍用内存值；盘上有本进程不知道的行就采纳，不删。这样两个共享同一个 `DSH_HOME` 的宿主进程不会互相抹掉对方的行和字段——「行数一样但内容不同」的丢失也是靠这条挡住的。
+- **写前先备份**：上一份留在 `<file>.<时间戳>.bak`。
+- **写完读回来比一次**：比的是「解析后重新序列化的等价文本」，不是原始字节——不同键序/空白写出同样的值也算相等。不一致时写 `did not read back as written (sha X != Y)` 并把保存报成失败。
+- **`persistNow()` 说真话**：两个文件都写成并读回一致才 `true`；`mps_set_info` 回执里的 `persisted` 就是它，落盘未确认时 note 会明说。
+- **这一版不阻止覆盖**：它只让覆盖变得可见、可回滚（`.bak` + 回读比对 + 回执）。「行数不变但值被换掉」曾会发生，3.9.2 的写前合并把这类丢失挡住了（未 touch 的字段以盘上为准）；按上次读写的 sha 做乐观并发仍未做。
+
+---
+
+### 一条消息到对方手里要经过什么（3.9.3）
+
+`mps_send` 现在只有这些参数：`to`、`message`、`kind`、`just_ask`、`wait_seconds`、`max_hops`、`task_id`、`new_thread`、`closing`、`thread`、`reply_to`、`dry_run`。3.9.3 删掉了 `force`、`payload`、`attachments`、`write_scopes` 四个（扫过 412 次真实调用，一个都没用过）；老账本里带 `--- payload ---` 段的消息**仍能正常读**，只是新消息不能再带。`force` 那条内部 hop 预算放宽路径留着，但没有入口能传它。
+
+**目标在跑一轮时**（`sendInterrupt` 默认开），核心只按一个顺序做一件事：快照这次要替换掉的未读通知 → 取消目标当前这一轮 → 等它停稳 → 追加一条消息，让它下轮先读这一条。中间没有「先投后打断」，也不会有一份副本在收件箱里等第二次投递。
+
+**回执里的 `deliveredAtHead`** 说明这条消息是不是真的抢到了下一轮的开头；不是时 `deliveredAtHeadReason` 给出七种原因之一：`interrupts-off`（部署关了打断）、`cooldown`（冷却中）、`ping-pong`（两个会话互相打断太频繁）、`pre-cancel`（取消前就放弃了）、`post-cancel-restored`（取消后恢复成排队）、`duplicate`（同一条消息已经在收件箱里）、`lost`（取消后投递失败，`failed` / `lost` 列出要重发的 id）。
+
+**问一个正在忙的会话（3.10.0 的 `just_ask`）**：目标在跑一轮时，`just_ask: true` 不去碰它——核心在**目标的工作目录**里 blank 新建一个 `temp-read` 只读会话，首条消息里带三样东西：目标的交接单（`buildHandoffArtifact` 的产出，说明它在做什么、做到哪）、你的原话、以及「只回答这一条，别做别的」的约束和回信地址（`mps_send({ to: 你, kind: 'conclusion', closing: true })`）。替身没有 `tool-pwsh`/`tool-bash`/`tool-fs` 的写权限，**只读是真的不给工具**，不是靠提示词拦。目标那一刻不被打断、也不进收件箱，回执里 `standIn: { sessionId, target }` 指明是谁在替它答。目标空闲时 `just_ask` 就是一次普通投递，不会多建会话；`allowSpawn` 关掉的部署退回「直接投给忙目标」并在 `note` 里说明。`just_ask` 与 `wait_seconds` 互斥，同传报 `E_SEND_ARGS`。
+
+**限速**：同一个目标每 `sendCooldownSeconds`（默认 10 秒）最多一次打断；每 `sendInterruptsPerMinute`（默认 3）次/分钟；两个会话之间 `sendPingPongPerMinute`（默认 2）次/分钟。
+
+**问宿主要答案有闸**：`hostCallTimeoutMs`（默认 5000 ms）超时后拒绝并抛 `E_TARGET_UNREACHABLE`，目标未被修改，重试安全但多耗一跳（hop 已经记下、长消息可能已经 spool，所以不写「什么都没送」）；投递后的 flush 超时只写一条警告。
+
+**等待窗口**：`wait_seconds` 省略时用部署的 `sendWaitSeconds`；`0` 就是立刻发；超时按 `sendAfterWait` 决定报 `E_TARGET_BUSY`（默认，零写入）还是改成打断。`sendWaitBypassCount`（默认 3）条未读积压时不等，直接打断并整批合并，回执 `waitSkipped: "backlog"`；`interruptOnSleep` 开着时，目标卡在 sleep 类工具调用里同样跳过等待，回执 `waitSkipped: "sleeping"`。**默认值变了**：3.10.0 起 `sendWaitSeconds` 默认 **30 秒**（3.7.0–3.9.x 是 0）。以前「忙就立刻打断」，现在「先等 30 秒，等不到报 `E_TARGET_BUSY` 且零写入」；要旧行为就显式写 `sendWaitSeconds: 0` 或在调用里传 `wait_seconds: 0`。
+
+## 九、收尾
+
+- 台账要关：做完了 `done`，不做了 `dropped`，别留僵尸任务。
+- 报告落 `ledger\`，给一句能扫的标题 + 关键数字（改了什么、测得多少、证据在哪）。
+- 交付前问自己一句：**用户最初那句话，要的是什么？** 答不上来就是跑偏了——交付前发现，比交付后返工便宜。
+
+### 装了新版之后，为什么「工具不见了」
+
+工具清单来自**预设在挂载那一刻**的插件组合（`agentPresets.composedPreset(ctx)` → `generationFor(ctx).mount.presetId`，挂载发生在 `mountPreset(...)` 之后、随 Host 进程存活）。所以：
+
+- 新版本里**新加的工具**，不会进入已经挂载好的旧组合 —— 老会话保持它挂载时的清单；
+- **必须完全退出应用再启动**（Ctrl+R / 页面 reload 都不够，那只换浏览器半边）；
+- 重启后**新开或重新打开**的会话才拿到新清单。门控（`coordinatorOnly` 等）读的是「你挂载的是哪个预设」，不是「你是哪个预设」，所以门控本身不会因新旧而误判。
+
+2026-11-28 的历史证据（当时还有 `chief` 预设，3.0.0 已删）：同一个包里，老 `chief` 会话看不到 `mps_set_preset`/`mps_remove`，隔离宿主里 19:52 新建的 `chief` 会话四个工具全有（原文「有 有 有 有」）。
+
+
+---
+
+## 十、给自己写技能
+
+包里只带两个起步技能：`init-self-evolution`（第一次用 Meru 预设时建各预设自己的 soul）和 `tool-face-audit`（定期收整工具面，见下）。其余技能是这台机器上的东西，由你自己按需写、自己维护。
+
+### 工具面要定期收整（主脑协调 begonia 做）
+
+工具面 = 一个会话不开任何按需组时直接看得见的工具，由 `tool-manager.json` 里该预设的 `disabled` + `groups` 决定；没列进去的 = 常驻。装了新插件它会悄悄变肥，而真正每轮都用的那几个可能藏在按需组里。**建议每两周一次**，流程与坑全在随包技能 `skills/tool-face-audit/SKILL.md`，这里只说分工：
+
+- **主脑（`wisteria`）**：定节奏、发体检、点头。不要自己改 `tool-manager.json`。
+- **审计（`begonia`）**：发问卷（固定格式：`常驻没用=…；按需常用=…；缺=…；备注=一句话`）、收回复、只对「同一预设下两票以上」的结论动手、跑策略校验、**先把备份路径 + sha256 + 草案给主脑看再写**、记账本。
+- **各常驻会话**：只回那段文本，不改文件。
+- 三条铁律：`disabled` 一个字不改（禁用 ≠ 按需）；组的 `patterns` 不得撞 `disabled`（别用 `univer_*` 通配，展开成确切名单）；「缺」这一栏只记不造，造工具另开任务。
+- 生效要重载或重启（`ToolManagerConfigStore` 只在构造时读一次文件），合并到下一次重启窗口。
+
+### 什么时候该写
+
+一类活你已经做过两三次、每次都要重新想一遍流程的时候。
+一次性的事写进记忆或报告就行，别造技能。
+
+### 写在哪、叫什么
+
+- 位置：本 profile 的全局技能根，通常是 `$DSH_HOME/skills/<name>/SKILL.md`
+  （Windows 上 `C:\Users\<你>\.dsh\skills\`）。如果这台机器已经把技能根挪到别处（例如团队共享目录），就写在那边。
+- 名字：**kebab-case**，`prunus-soul`、`notion-ops`。带下划线会被判定 `invalid skill name` 直接丢掉，不报错。
+- 大小：单个 `SKILL.md` **不超过 8,192 字符**（是字符，不是字节），超了会被截断，等于白写。
+- `description`：只写"什么时候该读我"。模型只看得到这一行，写清楚触发条件，别写故事。
+
+### 模板
+
+```markdown
+---
+name: <kebab-case-名字>
+description: <一句话：什么情况下该读这份文件>
+---
+
+# <这份纪律的名字>
+
+## 我是谁
+<两三句：这个角色负责什么、不负责什么。写给模型看，不写给用户看。>
+
+## 做事流程
+1. <先看什么、先问什么>
+2. <怎么动手>
+3. <怎么交付>
+
+## 验收标准
+- <判据要能失败：写"如果 X 成立就说明没做到">
+- <证据在哪：文件路径、命令输出、截图>
+
+## 自更新（用完就记）
+做完一件实事之后回来改这份文件，只改一处：把这次踩到的坑加进"教训"，或把有效的做法升级成流程里的一步。
+不写日记，写纪律。
+
+## 教训
+<!-- append-only：每条一行，日期开头，最多 20 条；超过就把最老的合并进流程。 -->
+- YYYY-MM-DD <一句话>
+```
+
+### 两条硬规矩
+
+1. **别把技能建在插件目录里**：插件升级会覆盖，你会丢。技能建在技能根，插件里只放这一份手册。
+2. **给自己写，不要抄别人**。别人的纪律是照着别人的活长的，抄过来大多不适用；读别人的可以，写的时候按自己踩过的坑写。
+
+### 给维护者
+
+`node --check` **只查语法，不查标识符是否声明**：`CELL` 写成没定义的常量照样 exit 0，跑起来才在浏览器里抛 `ReferenceError`，宿主随即把整个槽判 `slot.crashed` 并把那块界面摘掉（1.1.22 的真实事故，见 `test\heatmap-identifiers.test.mjs`）。改 `client.js` 之后必须：`node --check` + 全量测试 + 真机 reload，三步缺一不可。
+
+**硬规矩：`apply()` 必须返回 `undefined`。** cordis 把 `apply()` 的返回值当成 effect 回调；返回任何非 void、非 disposable 的东西，整条 client 半边就静默不激活——界面看不出错，桌面日志只有一行 `dsh-zhou: failed: TypeError: Invalid effect` 加 `web boot: warning: 1 entry did not activate`。1.7.2 用量热力图与左下角今日 token 一起消失，就是 `apply()` 末尾误留了一行 `return module.exports`。所以**凡 client 半边都要有一条真激活测试**：在 vm 沙箱里真跑工厂、真调 `apply(ctx)`，断言返回 `undefined` 且该注入的界面元素真的进了 DOM。范例见 `test/client-activation.test.mjs`，照它写。
+
+
+### 升级不迁移
+
+Configuration is not migrated between versions: a key that changed name is simply gone. Runtime data (`mainbrain.json`, `state.json`, `agent-roster.json`) is kept as-is and only created when missing.
+
+判据是「这件事是不是白干」：为旧键写别名、写迁移脚本、写 deprecated 警告，都是白干，不做。数据文件刻意不每次覆盖——「不存在才创建、存在就沿用」比「覆盖 + 备份 + 冲突处理」省事。
+
+### 3.2.3 升级要核的两件
+
+- **`levelOf` 的档位变了。** 3.1.0 只给主脑本人 0，它的下属落进「其余一切」（`rootLevel + 祖代数`，直属读 4）；3.2.3 让主脑的子树从 0 起算（直属 1、孙 2…）。**按 `level` 做判断的脚本要重新核一遍**——凡是「level 大于某个数才算管理层」「level 相等就是同级」这类比较，全部按新刻度重算，别沿用旧数字。
+- **窄模式（`listVisibility: "hierarchy"`）下，主脑下属可见的上方从 3、4 两档缩到 0、1 两档**：只看得到主脑和直接上级那一档，别的树只留下根。默认 `all` 模式不受影响。
+
+## 十一、发布（npm）
+
+**发布是开发队的活，不用等 lead 点头。** 用户定的规矩：做完顺手发。
+
+- 令牌：`C:\Meru\Shared\notes\凭据-全部令牌.md` 的「表三 npm」（账号 `merusu`，用较新那一枚）。明文不进仓库、不进报告、不进包内、不回显终端。
+- 工具：`C:\Meru\Shared\scripts\publish-preset.ps1`，支持 `-DryRun` 预演与 `-TmpDir` 指定临时目录。它自带 `whoami` 校验、pack 后算 sha256+sha512、检查 tarball 无 `test/`、发布后回拉 registry 比 integrity。
+- 门槛（少一条别发）：版本号真升；`CHANGELOG.md` 有条目；tarball 内无 `test/`、无凭据、无探针残留；`skills/` 只允许 `skills/<name>/SKILL.md`（`tools/precheck-publish.mjs` 会逐个校验 frontmatter：`name` = 目录名、kebab-case、`description` 单行），别的一律判违规；报告写清字节数、条目数、sha256、shasum。
+- 发布后：回拉 registry 校验 `dist.integrity` 与 `dist.shasum` 与本地一致，把结果贴进报告。失败不许换版本号重发掩盖——先报卡在哪。
+- 留档：仓库 `dist/` 只放当前版本的 tgz（`.gitignore` 已不再忽略它，发完跟着提交），历史版本一律放 `C:\Meru\WorkSpace\DeveloperPrunus\Plugins\dist\`——仓库不背 500 KB × N 的历史包，留档目录才是全套。
+- 装机（写进 profile 的 `node_modules`）归 lead：装机与回滚要绑在知道全部写面的人手上。要装就先备份并贴出备份路径。
+
+**别手搓 `.npmrc`。** 一次错误的 `-replace` 能把整份凭据文件写成 0 字节；用脚本，脚本有尺寸守卫。
+
+## 十二、装完怎么自检
+
+装完（或怀疑目录被动过）先跑一次 `tools/preset-healthcheck.mjs`。它**只读**，不改任何文件，回答三件事：装了哪些文件、发布包里有哪些文件、差在哪；`lib / view / usage / skills / locale` 五个关键目录能不能打开、是不是空的；实装版本号与目标版本号是否一致。
+
+```powershell
+# 用实装 package.json 的版本，从 registry 取包比对
+node tools/preset-healthcheck.mjs
+
+# 用仓库里刚打出来的 tgz（离线，不联网）
+node tools/preset-healthcheck.mjs --tgz dist/dsh-zhou-3.10.0.tgz
+
+# 换个安装目录 / 指定对比版本 / 机器可读
+node tools/preset-healthcheck.mjs --dir C:\Users\DELL\.dsh\profiles\desktop\node_modules\dsh-zhou --version 3.10.0
+node tools/preset-healthcheck.mjs --json
+```
+
+**退出码**：
+
+| 码 | 含义 |
+|---|---|
+| `0` | 齐的：文件一致、关键目录可读且非空、版本一致 |
+| `1` | 有缺失 / 有墓碑（目录打不开）/ 关键目录为空 / 版本不一致 |
+| `2` | 脚本自己出错（参数不认识、目录不存在、取不到包） |
+
+`--json` 输出同一条结论的机器可读版本（`ok`、`missing`、`extra`、`unreadableDirs`、`keyDirs`、`versionMismatch` 等字段），给别的脚本消费用。
+
+**为什么要有它**：2026-11-27 与 2026-12-02 两次事故都是「宿主运行中对 desktop profile 跑 `pnpm add` / `dsh plugin add`」——pnpm 重链 `node_modules` 时把正在被宿主使用的包目录削掉（一次是 `skills\` 变成 delete-pending 墓碑，一次是 `view\ / usage\ / skills\` 被删空）。**别对运行中的 profile 跑 pnpm add**；真要补文件，用发布包，别用 pnpm。
+
+---
+
+## 附录：仓库与远端
+
+- 远端 `https://github.com/MeruSu/dsh-zhou.git`（私有）。本地 `master` 跟踪 `origin/main`。
+- **这台机器的 schannel 后端拿不到凭据**（`SEC_E_NO_CREDENTIALS`），带 token 也一样；本仓库 `.git/config` 写了 `[http] sslBackend = openssl` 绕开它。别的仓库要各改各的 local config。
+- **历史是两段**：本地 72 个提交从 `9e0d10c`（1.1.37 基线）重新起根，与远端旧的 43 个提交无共同祖先。2026-12-03 首推时强推 `main`，旧头 `99cda77` 留在 tag `archive/1.0.20` 上，v1.0.4–v1.0.15 九个旧 tag 原样保留。
+- **已知死重，不清理**：历史中 2 个提交曾把 `.npm-cache/` 提进树（93 个 blob，约 17 MB，`.git` 因此约 18.5 MB）。无凭据泄漏、`node_modules` 从未进树。要清需重写全部 SHA 并重打所有 tag，代价大于收益。
+- 防复发：`.gitignore` 已含 `.npm-cache/` 与 `node_modules/`；推之前跑一次 `git status --short` 确认无意外。
+
