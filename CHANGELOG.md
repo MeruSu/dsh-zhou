@@ -1,3 +1,14 @@
+## 3.20.11 — 2026-12-04
+### `DSH_HOME` 不合法时当场拒绝，不再安静地建一个 `undefined/` 目录
+
+`process.env.DSH_HOME = undefined` 在 Node 里**不是 unset**：它存的是字符串 `"undefined"`。构造期只检查了「是不是非空字符串」，`"undefined"` 完全通过，于是 `join("undefined", "session-core")` 得到一个相对路径，`mainbrain.json`、`state.json`、`agent-roster.json` 三件就写进了进程当前目录——名字恰好叫 `undefined`，而每一步都没报错。
+
+现在 `lib/chief/home.js` 的 `requireHome()` 是唯一入口：缺失、空串、非字符串、**非绝对路径**一律抛 `TypeError`，消息里点名那颗雷并写明 `Nothing was written.`；`statePaths` / `rosterPath` / `pendingPath` 三处路径构造都先过它。core 构造期遇到不可用的 home 会关掉本轮持久化并 warn 一次，指针文件、清扫器、启动期 layout 一律改用校验过的 home——坏 home 没有旁路可走；没有可用 home 时也不去读真实用户的 layout 文件。
+
+测试侧同一颗雷的引信一起剪掉：`test/session-layout.test.mjs`（3 处）与 `test/hierarchy.test.mjs`（1 处）的 `process.env.DSH_HOME = previous;` 改成 `if (previous === undefined) delete …`，`previous` 为 undefined 时不再把 env 写成字符串 `"undefined"`。
+
+新增 `test/chief/home-required.test.mjs` 4 条（六种坏 home 全拒；相对路径含字面 `"undefined"` 全拒且磁盘无目录；绝对 home 原样通过；`DSH_HOME=undefined` 的 core 关持久化、只 warn 一次、等过 500 ms 去抖后不产生目录）。反证两条：去掉 `persist = false` → 第 4 条红；`statePaths()` 改回裸 `join` → 第 1、2 条红。全量 118 文件 118 pass。
+
 ## 3.20.10 — 2026-12-04
 ### 侧栏「今日 token」固定两位小数
 
@@ -17,6 +28,7 @@ busy 显示成 usy。按控制字符的字母还原（CR→r、TAB→t、BS→b�
 现在 #saveRosterUnlocked 在合并之后、轮转与写入之前先比一次：合并结果序列化后与**此刻盘上的字节**相等，就不写、不轮转、不动 mtime，清掉这次判定的 dirty 后直接算成功。跳过计入 mps_info 的 rosterSavesSkipped，trace 打 op=save-skipped。
 
 三条边界没变：坏 JSON 仍然拒写（3.6.3）；行数变少仍然拒写；跳过之后 dirty 一定被清，不会让下一次再写一遍。
+
 ## 3.20.7 — 2026-12-04
 ### `$DSH_MERU_BACKUP_ROOT` 只认绝对路径
 

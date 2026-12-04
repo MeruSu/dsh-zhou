@@ -501,7 +501,8 @@ test('the main brain comes from the configured preset list when no pointer exist
   assert.equal(miss.code, 'leaderless_no_leader');
   assert.match(miss.note, /wisteria/u);
   } finally {
-    process.env.DSH_HOME = previousHome;
+    if (previousHome === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = previousHome;
   }
 });
 

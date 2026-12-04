@@ -188,7 +188,8 @@ test('a core started in a home with rootLevel 5 numbers the tree 5 / 6 / 7', asy
     assert.equal(core.layoutRootLevel, 5);
     assert.equal(core.layoutSource, 'session-layout.json');
   } finally {
-    process.env.DSH_HOME = previous;
+    if (previous === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = previous;
   }
 });
 
@@ -209,7 +210,8 @@ test('a tree root whose id matches leaderPattern reads 1, and its subtree counts
     assert.equal(levelOf('s-under-lead'), 2, 'its child counts from 1');
     assert.equal(levelOf('s-root'), 3, 'a root that does not match stays at rootLevel');
   } finally {
-    process.env.DSH_HOME = previous;
+    if (previous === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = previous;
   }
 });
 
@@ -268,7 +270,8 @@ test('an unusable leaderPattern falls back to the literal "lead", and warns once
     await core.listSessions({ caller: 's-root' });
     assert.equal(warnings.filter((line) => /unusable leaderPattern/u.test(line)).length, 1);
   } finally {
-    process.env.DSH_HOME = previous;
+    if (previous === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = previous;
   }
 });
 
