@@ -436,9 +436,11 @@ if (!mem.bootSwept) { mem.bootSwept = true; void sweep(); }
 
 删一个子智能体之前，得先有回滚点。落点按这个顺序定：
 
-1. `$DSH_MERU_BACKUP_ROOT`（绝对值；相对路径按当前目录解析）
+1. `$DSH_MERU_BACKUP_ROOT`（**必须是绝对路径**；相对路径按「没设」处理并进 `tried` 说明原因——见下）
 2. `<DSH_HOME>/dsh-zhou/backup`
 3. 都不在 → 拒绝，`E_BACKUP_ROOT_UNKNOWN`，报 `tried` 列表，一个字节都不动
+
+**相对路径为什么不算数**（3.20.7）：`resolve('backups')` 会跟着**启动宿主的那个进程的 cwd** 漂。我们刚用一整版把「备份跟着 cwd 走」这个洞堵上，如果 env 里写个相对路径还能借 cwd 定下落点，洞就从后门回来了——而且更难查，因为回执里会显示成一个看上去完全正常的绝对路径。宿主 cwd 取决于谁启动它，这与「可复现」正好相反。所以只认 `isAbsolute`，不认别的。
 
 **没有第三档是有意的**。历史版本把备份写在 `%USERPROFILE%\Meru\WorkSpace\Seek\Plugins\cangku\backup`——那是旧工作区布局的路径，不是这台机器上「备份该在的地方」。它今天恰好存在，不代表三年后还在；静默往回写，等于把回滚点放到没人会去找的地方。`cwd` 同样不是落点：一次删除的回滚点不该取决于当时在哪个目录。
 

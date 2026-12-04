@@ -16,12 +16,39 @@ import { defaultBackupRoot, resolveBackupRoot } from '../../lib/chief/subagent-r
 
 const TOOLS = readFileSync(new URL('../../lib/chief/tools.js', import.meta.url), 'utf8');
 
-test('3.20.6: $DSH_MERU_BACKUP_ROOT wins outright and is resolved to an absolute path', () => {
-  const resolved = resolveBackupRoot({ DSH_MERU_BACKUP_ROOT: 'relative/backups', DSH_HOME: 'C:\\elsewhere' });
+test('3.20.6: $DSH_MERU_BACKUP_ROOT wins outright when it is an absolute path', () => {
+  const root = join(tmpdir(), 'zhou-3206-env-root');
+  const resolved = resolveBackupRoot({ DSH_MERU_BACKUP_ROOT: root, DSH_HOME: 'C:\\elsewhere' });
   assert.equal(resolved.ok, true);
   assert.equal(resolved.source, 'DSH_MERU_BACKUP_ROOT');
-  assert.equal(resolved.root, resolve('relative/backups'));
+  assert.equal(resolved.root, resolve(root));
   assert.equal(existsSync(resolved.root), false, 'resolving must not create anything');
+});
+
+test('3.20.7: an absolute path with spaces and non-ASCII is perfectly usable', () => {
+  const root = join(tmpdir(), 'zhou 备份 3207', 'a b');
+  const resolved = resolveBackupRoot({ DSH_MERU_BACKUP_ROOT: root });
+  assert.equal(resolved.ok, true);
+  assert.equal(resolved.root, resolve(root));
+  assert.equal(resolved.tried.length, 0, 'nothing was rejected, so nothing to explain');
+});
+
+test('3.20.7: a relative $DSH_MERU_BACKUP_ROOT is treated as unset, and says why', () => {
+  const only = resolveBackupRoot({ DSH_MERU_BACKUP_ROOT: 'relative/backups' });
+  assert.equal(only.ok, false, 'a relative path must not be anchored to the host cwd');
+  assert.equal(only.code, 'E_BACKUP_ROOT_UNKNOWN');
+  assert.equal(only.tried.length, 2);
+  assert.match(only.tried[0], /DSH_MERU_BACKUP_ROOT/u);
+  assert.match(only.tried[0], /relative/u);
+  assert.match(only.tried[0], /relative\/backups/u);
+  assert.match(only.message, /must be an absolute path/u);
+  assert.match(only.message, /relative\/backups/u);
+
+  // …and it does not shadow tier two when tier two exists.
+  const withHome = resolveBackupRoot({ DSH_MERU_BACKUP_ROOT: 'relative/backups', DSH_HOME: 'C:\\home' });
+  assert.equal(withHome.ok, true);
+  assert.equal(withHome.source, 'DSH_HOME');
+  assert.match(withHome.tried[0], /relative/u);
 });
 
 test('3.20.6: with the variable unset, <DSH_HOME>/dsh-zhou/backup is used', () => {
