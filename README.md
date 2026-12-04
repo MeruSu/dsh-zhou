@@ -1,4 +1,8 @@
+<p align="center"><img src="icon.png" width="160" alt="dsh-zhou"></p>
+
 # 主脑手册
+
+**用周礼六官体制帮你的 DSH 自进化。**
 
 > **包改名了（3.17.0）**：本插件原来叫 `dsh-meru-preset`，现在叫 **`dsh-zhou`**，仓库在 <https://github.com/MeruSu/dsh-zhou>。
 >

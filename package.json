@@ -1,7 +1,7 @@
 {
   "name": "dsh-zhou",
-  "version": "3.17.0",
-  "description": "给 DeepSeek Harness 用的中文多会话协作插件：一套发起者/组长/程序员/文职/学者预设，外加任务台账、出处检索与临时会话清扫。",
+  "version": "3.17.1",
+  "description": "用周礼六官体制帮你的DSH自进化。",
   "type": "module",
   "exports": {
     ".": "./graph-host.js",
