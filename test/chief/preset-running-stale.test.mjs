@@ -67,7 +67,11 @@ function makeHost({ agentStatus = 'idle', rowRunning = true } = {}) {
       },
     },
     get(name) {
-      if (name === 'sessions') return { get: () => undefined, list: () => [] };
+      // 0.5.0: an unattached row is answered "not running" without asking the
+      // Host, so both Sessions are presented as live here.
+      if (name === 'sessions') {
+        return { get: (id) => (id === MAID || id === CALLER ? { id } : undefined), list: () => [] };
+      }
       if (name === 'workspaceRegistry') return { archivedSessionIds: [] };
       return undefined;
     },
@@ -110,12 +114,15 @@ test('a genuinely running Agent still refuses', async () => {
   assert.equal(value.code, 'E_PRESET_RUNNING', 'a real turn must still be guarded');
 });
 
-test('when the Host cannot resolve the Agent, the row decides', async () => {
+test('when the Host cannot answer, the switch is refused: unknown is not idle', async () => {
+  // 0.5.0: the old rule was "no answer, let the row decide". The row is a
+  // snapshot — the very thing this file exists to distrust — so a question the
+  // Host did not answer now refuses, whatever the row says.
   const busy = makeHost({ agentStatus: 'missing', rowRunning: true });
-  assert.equal((await switchTo(busy)).code, 'E_PRESET_RUNNING', 'no answer + busy row = refuse');
+  assert.equal((await switchTo(busy)).code, 'E_PRESET_RUNNING', 'no answer = refuse');
 
   const idle = makeHost({ agentStatus: 'missing', rowRunning: false });
-  assert.notEqual((await switchTo(idle)).code, 'E_PRESET_RUNNING', 'no answer + idle row = allow');
+  assert.equal((await switchTo(idle)).code, 'E_PRESET_RUNNING', 'an idle row must not be enough to write');
 });
 
 test('core.isRunning answers for itself and survives an unknown id', async () => {

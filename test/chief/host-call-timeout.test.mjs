@@ -70,7 +70,10 @@ function makeHost(options = {}) {
     get(name) {
       if (name === 'sessions') {
         return {
-          get: (id) => (id === 's-target' ? agent.session : undefined),
+          // 0.5.0: a row with nothing attached is answered "not running"
+          // without a Host hop, so a test that wants the Host asked has to
+          // present its rows as attached.
+          get: (id) => (id === 's-target' ? agent.session : (options.attached === true ? { id } : undefined)),
           flush: options.flush ?? (() => Promise.resolve()),
         };
       }
@@ -155,6 +158,7 @@ test('a listing asks the Host about at most four rows at a time', async () => {
   }));
   const { core } = makeHost({
     rows,
+    attached: true,
     resolveAgent: async (id) => {
       inFlight += 1;
       peak = Math.max(peak, inFlight);

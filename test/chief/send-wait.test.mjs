@@ -322,3 +322,29 @@ test('the refusal payload says retryable, so "not sent" is never read as "perman
     },
   );
 });
+
+test('a Host that never answers refuses the send and never cancels the target', async () => {
+  // 3.20.1, the "unknown" rule applied to the delivery path: when the Host cannot
+  // say whether the target is running, the send is refused with zero writes. It
+  // must not fall through to the interrupt path — `cancel()` on a guess is how a
+  // busy send eats somebody else's turn — and it must not deliver blind either.
+  const { core, state, inbox } = makeHost({ sendWaitSeconds: 5, hostCallTimeoutMs: 25 });
+  inbox.nextTurn.push(pendingNotice('b-keep', '先把 A 做完'));
+  state.resolveCalls = 0;
+  core.sessionsApi.resolveAgent = () => { state.resolveCalls += 1; return new Promise(() => {}); };
+  await assert.rejects(
+    () => core.send({ to: 's-target', message: 'hello', sender: CALLER }),
+    (error) => {
+      assert.equal(error.code, 'E_TARGET_UNREACHABLE');
+      assert.match(error.message, /did not answer/u);
+      assert.match(error.message, /retrying is safe/u);
+      assert.equal(error.details.target, 's-target');
+      return true;
+    },
+  );
+  assert.equal(state.cancels.length, 0, '"unknown" must never become a cancel');
+  assert.equal(state.resolveCalls, 1, 'the wait path asks once; falling through to delivery would ask again');
+  assert.equal(state.messages.length, 0, 'nothing may be delivered on a guess');
+  assert.deepEqual(inbox.nextTurn.map((entry) => entry.id), ['inbox-b-keep'], 'the inbox is untouched');
+  assert.equal(inbox.nextStep.length, 0);
+});

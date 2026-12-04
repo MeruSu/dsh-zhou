@@ -16,17 +16,30 @@ isolateDshHome();
  */
 function makeHost(items) {
   const state = { archived: [] };
+  // 0.5.0: a row with nothing attached is answered "not running" without
+  // asking the Host, so this double attaches every listed row and reports the
+  // same running state the row carries through the Agent.
+  const statusOf = (sessionId) => {
+    const item = items.find((entry) => entry.sessionId === sessionId);
+    if (item === undefined) return undefined;
+    return item.running === true ? 'running' : 'idle';
+  };
   const ctx = {
     sessionController: {
       async list() {
         return { items };
       },
       async resolveAgent(sessionId) {
-        return { agent: { id: sessionId, inbox: { nextTurn: [], nextStep: [] } } };
+        return { agent: { id: sessionId, status: statusOf(sessionId) ?? 'idle', inbox: { nextTurn: [], nextStep: [] } } };
       },
     },
     get(name) {
-      if (name === 'sessions') return { get: () => undefined, list: () => [] };
+      if (name === 'sessions') {
+        return {
+          get: (id) => (statusOf(id) === undefined ? undefined : { id }),
+          list: () => items.map((item) => ({ id: item.sessionId })),
+        };
+      }
       if (name === 'workspaceRegistry') return { archivedSessionIds: state.archived };
       return undefined;
     },

@@ -53,7 +53,11 @@ function makeHost() {
       },
     },
     get(name) {
-      if (name === 'sessions') return { get: () => undefined, list: () => [] };
+      // 0.5.0: nothing attached = "not running" without a Host hop, so every
+      // row here is presented as live.
+      if (name === 'sessions') {
+        return { get: (id) => ([CHIEF, LIVE, IDLE].includes(id) ? { id } : undefined), list: () => [] };
+      }
       if (name === 'workspaceRegistry') return { archivedSessionIds: [] };
       return undefined;
     },

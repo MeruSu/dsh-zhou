@@ -1,4 +1,23 @@
+## 3.20.1 — 2026-12-04
+### 列表里的「忙」：一行一问、并发有上限、问不到就说问不到
+
+起因是一份外部反馈：四路会话互发时，一次 `mps_send` 从 4 秒恶化到 96 秒。查下来 `mps_list` 是最大的一块——163 行的真实花名册上，一次 `listSessions({limit: 50})` 要问宿主 **648 次**（全表两遍，每遍每行问一次 `resolveAgent`、再问一次 activity 瀑布），峰值 **162 个并发**，而 `resolveAgent()` 在冷会话上会**把整本账本从盘上恢复**。
+
+四处改动：
+
+- **一行只问一次**：`listSessions` 删掉对可见行的第二遍 `Promise.all`，`mps_whoami`、画树、任务视图共用同一份答案。
+- **并发有上限**：改走 `mapLimit(rows, LIST_QUESTION_CONCURRENCY = 4, …)`，与 `list()` 同一条路。163 行实测 648 → **326** 次，峰值 162 → **4**。
+- **没有 attach 的会话不问**：一轮只跑在 Agent 实例里，没有实例就不可能「正在跑」；`#liveSession()` 早已把这个 store 当「已 attach 清单」，现在两处一致，冷会话不再被拉起来读盘。
+- **问不到就是 unknown**：`#targetRunning` / `#activityOf` 都返回三态。1.5 s 内没答、或答了错误，结果是 `null`，**不再回落成行快照的 `running`**——那正是「超时把旧快照当实时值」的谎。行上新增 `busyStale`（这个 `busy:false` 不是事实）、`subs.unknown`、输出 `activityScope: "all"` 与 `busyUnknown`；`mps_send` 的 `dry_run` 多一个 `targetRunningUnknown`。
+
+**破坏性操作按忙处理 unknown**：`mps_set_preset`、`mps_remove`（子会话与父会话两处）、`just_ask` 的判据都改成 `!== false`，回执写明「无法确认是否在跑（宿主 1.5 s 内没有答复）：按在跑处理，未写入任何字节」。
+
+已知边界：宿主 API `resolveAgent(sessionId)` **没有 AbortSignal**，超时只是不再等，问题仍排在宿主队列里；因此限流只能限我们自己同时问几个，撤不回已经问出去的。
+
+测试：新增 `test/chief/list-busy.test.mjs`（6 条：一行一问、峰值 ≤4、未 attach 不问、超时→unknown 且不二次追问、`subs.unknown`、`isRunning` 返回 null）。既有四个测试按新语义改写：`host-call-timeout`（伪宿主需要声明 attached）、`list-busy-deadlock`（问不到不再是 idle，而是 `busyStale`）、`preset-running-stale`（宿主答不出即拒绝，不再让行快照决定）、`send-dry-run`、`ask-routing`。全量 113 文件 **763 断言 / 0 失败**。
+
 ## 3.20.0 — 2026-12-04
+
 ### 等待超时：调用方自己选拒绝还是打断
 
 `E_TARGET_BUSY` 原来的文案把 `sendAfterWait` 当成出路，可那是部署配置，调用方改不了——一条走不通的路。现在：

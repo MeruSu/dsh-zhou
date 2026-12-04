@@ -69,7 +69,10 @@ function makeHost({ hangPeer = false } = {}) {
       },
     },
     get(name) {
-      if (name === 'sessions') return { get: () => undefined, list: () => [] };
+      // 0.5.0: only an ATTACHED Session is asked about; this double attaches
+      // every listed row so the Host still gets the questions these tests are
+      // about.
+      if (name === 'sessions') return { get: (id) => (ids.includes(id) ? { id } : undefined), list: () => [] };
       if (name === 'workspaceRegistry') return { archivedSessionIds: [] };
       return undefined;
     },
@@ -114,16 +117,21 @@ test('a row the Host never answers falls back to its snapshot instead of holding
   const { value, ms } = await timed(core.list({ selfId: CALLER, limit: 10 }));
   assert.equal(value.sessions.length, 4, 'a silent Host does not truncate the listing');
   const hang = value.sessions.find((row) => row.sessionId === HANG);
-  assert.equal(hang.busy, false, 'the deadline wins and the snapshot says idle');
+  // 0.5.0: the deadline winning no longer means "the snapshot says idle" — it
+  // means nobody knows, and the row says so.
+  assert.equal(hang.busy, false, 'an unanswered question is not a yes');
+  assert.equal(hang.busyStale, true, 'the row must carry "the Host did not answer"');
   assert.ok(ms >= DEADLINE_MS - 100, `the deadline must actually have fired (took ${ms}ms)`);
   assert.ok(ms < DEADLINE_MS + 1500, `the deadline must fire once, not stall (took ${ms}ms)`);
 });
 
-test('a Host that throws still yields a listing with that row marked idle', async () => {
+test('a Host that throws still yields a listing, with that row marked unknown', async () => {
   const core = makeHost();
   const { value } = await timed(core.list({ selfId: CALLER, limit: 10 }));
   const silent = value.sessions.find((row) => row.sessionId === SILENT);
-  assert.equal(silent.busy, false, 'a rejected answer is idle, not an error');
+  // 0.5.0: a rejection is an answer too — "I could not tell you", never "idle".
+  assert.equal(silent.busy, false, 'a rejected answer is not a crash');
+  assert.equal(silent.busyStale, true, 'a rejected answer must be reported as unknown');
 });
 
 test('listSessions answers the viewer locally too', async () => {

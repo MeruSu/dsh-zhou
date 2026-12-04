@@ -386,6 +386,23 @@ if (!mem.bootSwept) { mem.bootSwept = true; void sweep(); }
 
 ---
 
+### 列表里的「忙」是怎么问出来的（0.5.0）
+
+`mps_list` 的 `busy` 只能问宿主，而问一次是有代价的：`resolveAgent()` 在冷会话上不只是读标志，它会**把整本账本从盘上恢复**。0.5.0 之前一次 `listSessions({limit: 50})` 在 163 行的真实花名册上要问 **648 次**（全表两遍，每遍每行问 `resolveAgent` 再问 activity 瀑布），峰值 **162 个并发**，这就是「四路互发 4 秒变 96 秒」里最大的一块。
+
+现在四条规矩：
+
+- **一行只问一次**（`:5075`）。原来对可见行又问了一遍，那第二遍整个删掉；`mps_whoami`、画树、任务视图都读同一份答案。
+- **并发有上限**（`LIST_QUESTION_CONCURRENCY = 4`）。`listSessions` 原来用裸 `Promise.all` 把整页同时打出去，现在和 `list()` 一样走 `mapLimit`。163 行实测：648 次 → **326 次**，峰值 162 → **4**。
+- **没有 attach 的会话不问**（`:1257`）。一轮只跑在 Agent 实例里，没有实例就不可能在跑；`#liveSession()` 早就把这个 store 当作「已 attach 的会话」清单，现在两处一致。冷会话因此完全不碰盘。
+- **问不到就说问不到**。答案三态：`true` / `false` / `null`（1.5 s 内宿主没答，或者答了错误）。`null` 不再回落成行快照里的 `running`——那正是「超时把旧快照当实时值」这个谎。行上多两个字段：`busyStale: true` 表示「这个 `busy:false` 不是事实」，`subs.unknown` 数出有多少下属是这种状态；输出里 `activityScope: "all"`（问的是全部行，不是当前页）与 `busyUnknown` 一起说清口径。
+
+**破坏性操作按「忙」处理 unknown**：`mps_set_preset` 换预设、`mps_remove` 删子会话、`just_ask` 选替身，判据都是 `!== false`，并在回执里写明「无法确认是否在跑（宿主 1.5 s 内没有答复）：按在跑处理，未写入任何字节」。少删一次是便宜的事，删一个正在跑的会话不是。
+
+> 宿主 API 是 `resolveAgent(sessionId)`，**没有 AbortSignal**：超时只是不再等，问题本身撤不回来，仍排在宿主队列里。这一点写在这里，是因为它决定了「限流」只能限我们自己同时问几个，不能取消已经问出去的。
+
+---
+
 ### 一条消息到对方手里要经过什么（3.9.3）
 
 `mps_send` 现在只有这些参数：`to`、`message`、`kind`、`just_ask`、`wait_seconds`、`on_timeout`、`max_hops`、`task_id`、`new_thread`、`closing`、`thread`、`reply_to`、`dry_run`。3.9.3 删掉了 `force`、`payload`、`attachments`、`write_scopes` 四个（扫过 412 次真实调用，一个都没用过）；老账本里带 `--- payload ---` 段的消息**仍能正常读**，只是新消息不能再带。`force` 那条内部 hop 预算放宽路径留着，但没有入口能传它。
