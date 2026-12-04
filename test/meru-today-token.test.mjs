@@ -24,9 +24,12 @@ test('the sidebar account row carries today\'s token total', () => {
   // 数字同源：和热力图一样走 getCalendar + 当月切片，不另起一套统计。
   assert.match(client, /await ui\.call\('getCalendar', \[\{ month: day\.slice\(0, 7\), tz \}\]\)/u);
   assert.match(client, /days\.find\(\(row\) => row && row\.date === day\)/u);
-  // 单位口径与页头一致：1e9 用 B、1e6 用 M。
-  assert.match(client, /if \(n >= 1e9\) return trim\(\(n \/ 1e9\)\.toFixed\(2\)\) \+ 'B'/u);
-  assert.match(client, /if \(n >= 1e6\) return trim\(\(n \/ 1e6\)\.toFixed\(2\)\) \+ 'M'/u);
+  // 单位口径与页头一致：1e9 用 B、1e6 用 M；2026-12-04 起一律两位小数、不裁尾零。
+  assert.match(client, /if \(n >= 1e9\) return \(n \/ 1e9\)\.toFixed\(2\) \+ 'B'/u);
+  assert.match(client, /if \(n >= 1e6\) return \(n \/ 1e6\)\.toFixed\(2\) \+ 'M'/u);
+  assert.match(client, /if \(n >= 1e3\) return \(n \/ 1e3\)\.toFixed\(2\) \+ 'K'/u);
+  // 裁零会让同一行在不同时刻位数不同，数字横向抖动；这里钉住「不裁」。
+  assert.equal(/trim\(\(n \//u.test(client.slice(client.indexOf('const fmtToday'), client.indexOf('const todayKey'))), false);
 });
 
 test('the today-paint loop cannot feed itself', () => {

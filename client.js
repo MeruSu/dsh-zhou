@@ -1459,13 +1459,15 @@ window.__ModuleLoader__.load({
           void fetch('/meru-graph/diag?' + q.toString(), { cache: 'no-store' })
         } catch (error) {}
       }
+      /* 「名字（12.46M token）」：单位后一律两位小数，不裁尾零。
+         裁零看着短，但同一行在不同时刻位数不同（1B / 1.5M / 12.46M），
+         数字会横向抖动；固定两位后宽度可预期。 */
       const fmtToday = (value) => {
         const n = Number(value)
         if (!Number.isFinite(n) || n <= 0) return ''
-        const trim = (t) => t.replace(/\.?0+$/, '')
-        if (n >= 1e9) return trim((n / 1e9).toFixed(2)) + 'B'
-        if (n >= 1e6) return trim((n / 1e6).toFixed(2)) + 'M'
-        if (n >= 1e3) return trim((n / 1e3).toFixed(1)) + 'K'
+        if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B'
+        if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M'
+        if (n >= 1e3) return (n / 1e3).toFixed(2) + 'K'
         return String(Math.round(n))
       }
       const todayKey = () => { const d = new Date(); const p = (v) => String(v).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) }

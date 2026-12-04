@@ -61,7 +61,7 @@ function runChild(target, log, holdMs, waitMs = 3000) {
 
 /**
  * When several children race, a failing exit code alone says nothing. This
- * prints the codes and the tail of the shared log (which carries usy <pid>
+ * prints the codes and the tail of the shared log (which carries busy <pid>
  * <code> lines) so the next flake explains itself without a debugger.
  */
 function explain(codes, log) {
