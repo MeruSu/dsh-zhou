@@ -1,3 +1,14 @@
+## 3.20.13 — 2026-12-05
+### 抢过期锁时输掉的那次 `rename` 不再被当成致命错误
+
+`file-lock.test.mjs` 一直有一句「偶发红」，30 次跑出 1 次：唯一红的是「两个进程抢同一把过期锁」，`codes [1,0]`。日志显示输家在赢家进入临界区**之前** 25 ms 就退出了——不是等不到，是当场放弃；而失败方没有写任何东西，所以从来没丢过数据。
+
+抓 errno 之后原因很清楚：`lib/chief/file-lock.js` 的 `takeOver()` 里，`fs.renameSync(lock, backup)` 是两个进程争夺同一名字的唯一仲裁点，Windows 上输家这一下抛 **EPERM**，而当时的 `catch` 只放过 `ENOENT`，其余一律 `E_LOCK_UNAVAILABLE`。这正是 3.14.1 已经学过的同一课——「输家的 EPERM 不是永久错误」——只是那条经验落在了 `create()` 的 `open(wx)` 上，没落在同一族的 `takeOver()` 上。
+
+现在 `EPERM`/`EACCES` 与 `ENOENT` 同权：都算「输掉这次仲裁」，退回外层重试 `wx`，并复用 `create()` 那套 `refusals` 计数与 `CONTENDED_LIMIT = 3`——真不可写的路径仍然在约 0.3 s 内失败，不会变成空转。恒久失败时的消息点名 errno 与路径（`cannot take over the stale lock …\ledger.json.lock: EPERM — refusing to write without it`），否则下一个人只看「不可写」又会找不到原因。
+
+新增 `renameLock` 测试缝（与 3.14.1 的 `openLock` 同性质：Windows 的 EPERM 无法按需制造），两条测试：输一次仲裁 → 重试后拿到锁；恒久 EPERM → 3 次后抛错且消息带 errno 与路径。三条反证（EPERM 改回致命 / 消息去掉 errno 与路径 / 预算放宽到 5）分别打红对应用例。全量 118 文件 118 pass；`file-lock.test.mjs` 连跑 40 次 0 红（改前 30 次 1 红）。**没有改动任何超时数值。**
+
 ## 3.20.12 — 2026-12-04
 ### `chief` / `maid` 的残留文案清掉（只改文字，不改行为）
 

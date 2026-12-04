@@ -331,3 +331,62 @@ test('3.14.1: three sharing violations are retried, the fourth gives up', async 
   );
   assert.equal(attempts, 3, 'exactly three refusals before giving up');
 });
+
+/**
+ * 3.20.13: the *other* Windows refusal. 3.14.1 taught `create()` that a losing
+ * `open(..., 'wx')` surfaces as `EPERM`, but the takeover `rename` that wins the
+ * arbitration was still treated as fatal — measured 1 fail in 30 runs of this
+ * file ("two processes racing for the same stale lock"), with the captured
+ * errno being `cannot take over the stale lock …: EPERM`.
+ *
+ * The `renameLock` seam feeds that errno back through the real acquire loop.
+ */
+test('3.20.13: a rename that loses the arbitration once still gets the lock', async () => {
+  const dir = scratch();
+  const target = path.join(dir, 'ledger.json');
+  const lock = lockPathFor(target);
+  fs.writeFileSync(lock, JSON.stringify({
+    pid: DEAD_PID, host: 'ghost', createdAt: Date.now() - 5000, nonce: 'dead-nonce',
+  }));
+  const { logger, warns } = recorder();
+  let renames = 0;
+  const value = await withFileLock(target, async () => 'ran', {
+    logger,
+    renameLock: (from, to) => {
+      renames += 1;
+      if (renames === 1) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+      fs.renameSync(from, to);
+    },
+  });
+  assert.equal(value, 'ran', 'the lost arbitration is retried, not fatal');
+  assert.equal(renames, 2, 'the first rename lost, the second took the lock over');
+  assert.equal(warns.length, 1, 'the takeover still warns once');
+  assert.match(warns[0], /reason=dead/u);
+  assert.equal(fs.existsSync(lock), false);
+});
+
+test('3.20.13: a rename that always refuses fails after three attempts and names errno and path', async () => {
+  const dir = scratch();
+  const target = path.join(dir, 'ledger.json');
+  const lock = lockPathFor(target);
+  fs.writeFileSync(lock, JSON.stringify({
+    pid: DEAD_PID, host: 'ghost', createdAt: Date.now() - 5000, nonce: 'dead-nonce',
+  }));
+  let renames = 0;
+  await assert.rejects(
+    withFileLock(target, async () => 'never', {
+      renameLock: () => {
+        renames += 1;
+        throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+      },
+    }),
+    (err) => {
+      assert.equal(err.code, 'E_LOCK_UNAVAILABLE');
+      assert.match(err.message, /cannot take over the stale lock .*: EPERM — refusing to write without it/u);
+      assert.ok(err.message.includes(lockPathFor(target)), 'the message names the lock path');
+      return true;
+    },
+  );
+  assert.equal(renames, 3, 'CONTENDED_LIMIT refusals, then a real failure — not an endless spin');
+  assert.equal(fs.existsSync(lock), true, 'the stale lock is left alone when we cannot take it over');
+});
