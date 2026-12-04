@@ -170,10 +170,14 @@ test('every documented field is present and no undefined leaks in', async () => 
   const expected = [
     'ok', 'hostPid', 'hostStartedAt', 'uptimeSeconds', 'dshVersion', 'pluginVersion',
     'toolsCount', 'has', 'cwd', 'preset', 'admission', 'pending', 'note',
+    'rosterSavesSkipped',
   ];
   assert.deepEqual(Object.keys(value).sort(), expected.slice().sort());
   for (const key of expected) assert.notEqual(value[key], undefined, `${key} must not be undefined`);
   assert.equal(value.ok, true);
+  // 3.20.9: the skip counter has a readable home. A bus that never skipped
+  // (this stub has no counter at all) reports 0, never undefined.
+  assert.equal(value.rosterSavesSkipped, 0);
   assert.equal(value.hostPid, process.pid);
   assert.deepEqual(Object.keys(value.has).sort(), WATCHED_TOOLS.slice().sort());
   assert.equal(value.cwd, 'C:\\Meru\\WorkSpace\\Seek\\Plugins');
