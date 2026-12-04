@@ -78,7 +78,7 @@ test('mps_send declares no permission, no mode, no reason and no interrupt flag'
   assert.equal(properties.reason, undefined, '2.0.1: there is no running turn to stop');
   assert.deepEqual(Object.keys(properties).sort(), [
     'closing', 'dry_run', 'just_ask', 'kind', 'max_hops', 'message',
-    'new_thread', 'reply_to', 'task_id', 'thread', 'to', 'wait_seconds',
+    'new_thread', 'on_timeout', 'reply_to', 'task_id', 'thread', 'to', 'wait_seconds',
   ]);
   // 3.9.3: four parameters nobody used in 412 recorded sends are gone, so the
   // model cannot pay for their descriptions on every turn.

@@ -55,7 +55,7 @@
 |---|---|---|
 | `mps_list` | 先看有谁在、谁在忙，再决定找谁；只看得到自己的子树和头上那条链（2.4.0） | 所有预设 |
 
-| `mps_send` | 投递一条消息：派活、汇报、提问都走它（`mps_report` 已于 2.2.0 并入）。目标在跑就打断它当前回合、把消息塞进下一回合最前面；空闲就直接开下一回合（`sendInterrupt` 关闭则退回排队）；`just_ask` 把问题交给只读替身代答而不动目标（3.10.0）；`wait_seconds` 先等目标做完再投（默认 30 秒，`0` 恢复「立刻打断」）；目标卡在 sleep 上可跳过等待直接打断（3.8.0，默认关） | 所有预设 |
+| `mps_send` | 投递一条消息：派活、汇报、提问都走它（`mps_report` 已于 2.2.0 并入）。目标在跑就打断它当前回合、把消息塞进下一回合最前面；空闲就直接开下一回合（`sendInterrupt` 关闭则退回排队）；`just_ask` 把问题交给只读替身代答而不动目标（3.10.0）；`wait_seconds` 先等目标做完再投（默认 30 秒，`0` 恢复「立刻打断」），等不到时由 `on_timeout` 决定拒绝还是当场打断（3.20.0）；目标卡在 sleep 上可跳过等待直接打断（3.8.0，默认关） | 所有预设 |
 
 `mps_send` 的 `to` 有三种写法，同一条投递路径：
 
@@ -340,7 +340,7 @@ if (!mem.bootSwept) { mem.bootSwept = true; void sweep(); }
 - **三个值都是部署配置，不在包内的 `cordis.patch.yml` 里**：`sendWaitSeconds`（默认 30，0–60 秒；`0` = 不等，立刻发）、`sendAfterWait`（`refuse` 默认 / `interrupt`）、`sendWaitBypassCount`（默认 3）。要改就改 profile 侧的插件配置——包内 yml 的值只是首跑默认值，升级会被覆盖。
 - **优先级**：`wait_seconds` 省略 → 用 `sendWaitSeconds`；`wait_seconds: 0` → 强制立刻发，**压过**配置里的窗口；`wait_seconds: N` → 用 N。所以「这次不想等」随时说得出口。
 - **等的方式是事件，不是轮询**：核心挂到目标 Agent 自己的 `whenIdle` 上，一次 `resolveAgent` 走到底；调用方不要拿 `mps_list`/`mps_info` 循环试探。
-- **等不到就拒绝**：窗口到期目标还在跑，默认抛 `E_TARGET_BUSY`，**零副作用**——不写 hop、不 spool、不投递、不动收件箱；只留一条拒绝审计行，与 `self_send_disabled` 等现有拒绝同一条路径。要「宁可打断也别白等」就把 `sendAfterWait` 设成 `interrupt`，那时才走原来的打断路径。
+- **等不到怎么办，调用方自己选**（3.20.0）：`on_timeout: "refuse"`（默认）超时就抛 `E_TARGET_BUSY`、**零副作用**——不写 hop、不 spool、不投递、不动收件箱，只留一条拒绝审计行；payload 带 `retryable: true`，等于明说「没发出去、重试是安全的」。`on_timeout: "interrupt"` 超时就当场打断目标的回合、把消息塞到下一回合最前面，回执里 `waitedMs > 0` 说明确实等过。省略时沿用部署的 `sendAfterWait`（默认 `refuse`）——**优先调用方、其次部署**，因为只有调用方看得见自己的截止时间。拒绝文案本身给两条可照抄的出路（加 `on_timeout: "interrupt"`，或把 `wait_seconds` 加大），不再把改配置当成出路。
 - **积压即发**：目标收件箱里未取用的消息合计 ≥ `sendWaitBypassCount`（不论谁发的）时，它显然不是「马上做完」，于是跳过等待、立刻打断并把整批合并投出（仍受 `sendBatchLimit` 约束），回执写 `waitSkipped: "backlog"`。目标本来就空闲时不查积压、不产生这个字段。
 - **回执永远带 `waitedMs`**：没等是 `0`，等了就是实际毫秒数；这样「我要求等」和「真的等了」不会混为一谈。
 - **每条回执都带 `waitedMs`，包括拒绝与 `dry_run`**：那两条根本没进等待窗口，值是 `0`；键必须存在，否则宿主按 output schema 校验会直接判 `INVALID_TOOL_OUTPUT`，把真正的拒绝原因盖掉。
@@ -388,7 +388,7 @@ if (!mem.bootSwept) { mem.bootSwept = true; void sweep(); }
 
 ### 一条消息到对方手里要经过什么（3.9.3）
 
-`mps_send` 现在只有这些参数：`to`、`message`、`kind`、`just_ask`、`wait_seconds`、`max_hops`、`task_id`、`new_thread`、`closing`、`thread`、`reply_to`、`dry_run`。3.9.3 删掉了 `force`、`payload`、`attachments`、`write_scopes` 四个（扫过 412 次真实调用，一个都没用过）；老账本里带 `--- payload ---` 段的消息**仍能正常读**，只是新消息不能再带。`force` 那条内部 hop 预算放宽路径留着，但没有入口能传它。
+`mps_send` 现在只有这些参数：`to`、`message`、`kind`、`just_ask`、`wait_seconds`、`on_timeout`、`max_hops`、`task_id`、`new_thread`、`closing`、`thread`、`reply_to`、`dry_run`。3.9.3 删掉了 `force`、`payload`、`attachments`、`write_scopes` 四个（扫过 412 次真实调用，一个都没用过）；老账本里带 `--- payload ---` 段的消息**仍能正常读**，只是新消息不能再带。`force` 那条内部 hop 预算放宽路径留着，但没有入口能传它。
 
 **目标在跑一轮时**（`sendInterrupt` 默认开），核心只按一个顺序做一件事：快照这次要替换掉的未读通知 → 取消目标当前这一轮 → 等它停稳 → 追加一条消息，让它下轮先读这一条。中间没有「先投后打断」，也不会有一份副本在收件箱里等第二次投递。
 
@@ -404,7 +404,7 @@ if (!mem.bootSwept) { mem.bootSwept = true; void sweep(); }
 
 **问宿主要答案有闸**：`hostCallTimeoutMs`（默认 5000 ms）超时后拒绝并抛 `E_TARGET_UNREACHABLE`，目标未被修改，重试安全但多耗一跳（hop 已经记下、长消息可能已经 spool，所以不写「什么都没送」）；投递后的 flush 超时只写一条警告。
 
-**等待窗口**：`wait_seconds` 省略时用部署的 `sendWaitSeconds`；`0` 就是立刻发；超时按 `sendAfterWait` 决定报 `E_TARGET_BUSY`（默认，零写入）还是改成打断。`sendWaitBypassCount`（默认 3）条未读积压时不等，直接打断并整批合并，回执 `waitSkipped: "backlog"`；`interruptOnSleep` 开着时，目标卡在 sleep 类工具调用里同样跳过等待，回执 `waitSkipped: "sleeping"`。**默认值变了**：3.10.0 起 `sendWaitSeconds` 默认 **30 秒**（3.7.0–3.9.x 是 0）。以前「忙就立刻打断」，现在「先等 30 秒，等不到报 `E_TARGET_BUSY` 且零写入」；要旧行为就显式写 `sendWaitSeconds: 0` 或在调用里传 `wait_seconds: 0`。
+**等待窗口**：`wait_seconds` 省略时用部署的 `sendWaitSeconds`；`0` 就是立刻发；超时怎么办由 `on_timeout` 决定（省略则看 `sendAfterWait`）——`refuse`（默认）报 `E_TARGET_BUSY` 且零写入、`retryable: true`，`interrupt` 就当场打断并投递。`sendWaitBypassCount`（默认 3）条未读积压时不等，直接打断并整批合并，回执 `waitSkipped: "backlog"`；`interruptOnSleep` 开着时，目标卡在 sleep 类工具调用里同样跳过等待，回执 `waitSkipped: "sleeping"`。**默认值变了**：3.10.0 起 `sendWaitSeconds` 默认 **30 秒**（3.7.0–3.9.x 是 0）。以前「忙就立刻打断」，现在「先等 30 秒，等不到报 `E_TARGET_BUSY` 且零写入」；要旧行为就显式写 `sendWaitSeconds: 0` 或在调用里传 `wait_seconds: 0`。
 
 ## 九、收尾
 

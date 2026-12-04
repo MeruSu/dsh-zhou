@@ -167,7 +167,9 @@ test('a window that expires refuses the send with E_TARGET_BUSY and writes nothi
       assert.equal(error.details.target, 's-target');
       assert.ok(error.details.waitedMs >= 40, `waitedMs should report the window, got ${error.details.waitedMs}`);
       assert.match(error.message, /nothing was sent/u);
-      assert.match(error.message, /retry later, raise wait_seconds/u);
+      assert.match(error.message, /retrying is safe/iu);
+      assert.match(error.message, /on_timeout/u);
+      assert.match(error.message, /wait_seconds/u);
       return true;
     },
   );
@@ -241,4 +243,82 @@ test('cancelling the caller ends the wait at once, and nothing is delivered', as
   }
   assert.equal(state.messages.length, 0, 'nothing is delivered on the abort path');
   assert.equal(state.cancels.length, 0, 'the abort path never cuts the target turn');
+});
+
+// 3.20.0: the caller decides what an expired wait means, because a caller can see
+// its own deadline and a deployment's config cannot. Config stays the fallback.
+test('on_timeout: "interrupt" beats a deployment that refuses', async () => {
+  const { core, state, agent } = makeHost({ sendWaitSeconds: 5, sendAfterWait: 'refuse' });
+  agent.status = 'running';
+  state.holdFirstIdle = true;
+  const receipt = await core.send({
+    to: 's-target',
+    message: 'hello',
+    sender: CALLER,
+    waitSeconds: 0.05,
+    onTimeout: 'interrupt',
+  });
+  assert.equal(receipt.delivered, true);
+  assert.equal(receipt.interrupted, true);
+  assert.ok(receipt.waitedMs >= 40, `the send really waited, got ${receipt.waitedMs}`);
+  assert.equal(state.cancels.length, 1, 'the interrupt path is what carried the message');
+  assert.equal(state.messages.length, 1);
+});
+
+test('on_timeout: "refuse" beats a deployment that interrupts, and writes nothing', async () => {
+  const { core, state, agent, inbox } = makeHost({ sendWaitSeconds: 5, sendAfterWait: 'interrupt' });
+  agent.status = 'running';
+  state.holdAllIdle = true;
+  inbox.nextTurn.push(pendingNotice('b-keep', 'keep me'));
+  await assert.rejects(
+    () => core.send({
+      to: 's-target',
+      message: 'hello',
+      sender: CALLER,
+      waitSeconds: 0.05,
+      onTimeout: 'refuse',
+    }),
+    (error) => error.code === 'E_TARGET_BUSY',
+  );
+  assert.equal(state.messages.length, 0, 'no delivery');
+  assert.equal(state.cancels.length, 0, 'the deployment interrupt setting must not win over the caller');
+  assert.equal(inbox.nextTurn.length, 1, 'the inbox is untouched');
+  assert.equal(inbox.nextStep.length, 0);
+});
+
+test('the refusal names both routes with call snippets a caller can copy', async () => {
+  const { core, state, agent } = makeHost({ sendWaitSeconds: 5 });
+  agent.status = 'running';
+  state.holdAllIdle = true;
+  await assert.rejects(
+    () => core.send({ to: 's-target', message: 'hello', sender: CALLER, waitSeconds: 0.05 }),
+    (error) => {
+      const lines = error.message.split('\n');
+      assert.ok(lines.length <= 4, `the prompt must stay short, got ${lines.length} lines`);
+      assert.match(lines[0], /was still running after \d+s, so nothing was sent/u);
+      assert.match(lines[0], /no hop, no inbox change/u);
+      assert.match(lines[0], /retrying is safe/iu);
+      assert.match(lines[1], /call mps_send again/u);
+      assert.match(lines[2], /on_timeout: "interrupt"/u);
+      assert.match(lines[3], /wait_seconds: <1-60>/u);
+      assert.doesNotMatch(error.message, /sendAfterWait/u, 'a config key is not a route the caller can take');
+      return true;
+    },
+  );
+});
+
+test('the refusal payload says retryable, so "not sent" is never read as "permanently failed"', async () => {
+  const { core, state, agent } = makeHost({ sendWaitSeconds: 5 });
+  agent.status = 'running';
+  state.holdAllIdle = true;
+  await assert.rejects(
+    () => core.send({ to: 's-target', message: 'hello', sender: CALLER, waitSeconds: 0.05 }),
+    (error) => {
+      assert.equal(error.code, 'E_TARGET_BUSY');
+      assert.equal(error.details.retryable, true);
+      assert.equal(error.details.target, 's-target');
+      assert.ok(error.details.waitedMs >= 40);
+      return true;
+    },
+  );
 });
