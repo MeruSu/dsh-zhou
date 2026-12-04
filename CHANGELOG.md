@@ -1,3 +1,15 @@
+## 3.20.5 — 2026-12-04
+### `mps_remove` 的代价文案收进函数本体，边界逐字节钉住
+
+3.20.4 把两个数字接到回执上，文案是在 `tools.js` 里拼的；这一版把 `sentence` 一并放进 `removalCost()`，回执只负责用，测试则把边界钉死：8 MB 两侧逐字节、10 MB 与 28.2 MB 的精确措辞、`plan.ledgerBytes === statSync().size`、真造一本 8 MB 以上（随机字节，压不动）的账本照样能规划并带句、账本不存在仍是 `E_RM_LEDGER_MISSING`、倍数只在一处定义。
+
+反证：`REMOVE_PEAK_MULTIPLIER` 改 1 → 9 条里 3 条红。
+
+### 顺带记录：删除备份落在用户目录下的一个历史路径里
+
+`defaultBackupRoot()` 现在返回 `%USERPROFILE%\Meru\WorkSpace\Seek\Plugins\cangku\backup`——仓库搬家后这条路径已无人维护，但备份一直写在那里。实测（2026-12-04 20:10）：**119 个 `*_subagent-purge` 目录 / 600 个文件 / 573.8 MB**，时间跨 2026-12-04 01:04–08:30，无保留期、无清理。
+
+不能按时间乱删：备份里除了父账本快照，还有被移走的子会话目录——那是该子会话在系统里唯一的一份数据。迁移到 `<DSH_HOME>\dsh-zhou\backup` 并给出可核验的清理判据，留到下一版。
 ## 3.20.4 — 2026-12-04
 ### `mps_remove` 先说清代价：只警告、不阻断
 
