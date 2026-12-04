@@ -1,9 +1,20 @@
+## 3.20.10 — 2026-12-04
+### 侧栏「今日 token」固定两位小数
+
+名字后面那一段改成「（12.46M token）」的形状：单位后一律两位小数，不再裁尾零。
+原来 1e9 那一档会被裁成「1B」、1e6 档可能只留一位（1.5M），同一行在不同时刻位数不同，
+数字宽度来回跳；固定两位后宽度可预期。
+
+顺带修掉 26 处被转义吃掉的字符：CHANGELOG 和一处测试注释里有控制字符（CR / TAB / BS / BEL）
+顶替了本该是字母的位置，把后面那个词的首字母吞掉了——例如 rosterTouch 显示成 osterTouch、
+busy 显示成 usy。按控制字符的字母还原（CR→r、TAB→t、BS→b、BEL→a），文档与注释复原。
+
 ## 3.20.9 — 2026-12-04
 ### 内容没变就不写盘（花名册）
 
-投递一条消息会 osterTouch 一次，#scheduleSave 的 500 ms 去抖回调又无条件写 state.json 和 gent-roster.json，于是「对话爆发」期间花名册被整表重写、还轮转出 .bak——实测 20:36:50–20:38:00 那 5 次里，**只有 2 次内容真的变了，3 次写出的是与上一份逐字节相同的文件**。
+投递一条消息会 rosterTouch 一次，#scheduleSave 的 500 ms 去抖回调又无条件写 state.json 和 agent-roster.json，于是「对话爆发」期间花名册被整表重写、还轮转出 .bak——实测 20:36:50–20:38:00 那 5 次里，**只有 2 次内容真的变了，3 次写出的是与上一份逐字节相同的文件**。
 
-现在 #saveRosterUnlocked 在合并之后、轮转与写入之前先比一次：合并结果序列化后与**此刻盘上的字节**相等，就不写、不轮转、不动 mtime，清掉这次判定的 dirty 后直接算成功。跳过计入 mps_info 的 osterSavesSkipped，trace 打 op=save-skipped。
+现在 #saveRosterUnlocked 在合并之后、轮转与写入之前先比一次：合并结果序列化后与**此刻盘上的字节**相等，就不写、不轮转、不动 mtime，清掉这次判定的 dirty 后直接算成功。跳过计入 mps_info 的 rosterSavesSkipped，trace 打 op=save-skipped。
 
 三条边界没变：坏 JSON 仍然拒写（3.6.3）；行数变少仍然拒写；跳过之后 dirty 一定被清，不会让下一次再写一遍。
 ## 3.20.7 — 2026-12-04
@@ -1176,20 +1187,20 @@ level(s) = s === mainBrainId        ? 0
 
 ### 改动
 
-- core.isRunning(sessionId, row) 新增：优先向宿主解析真实 Agent 的 status，解析不到才回落到行上的 unning / usy 快照。
-- #targetRunning 的判断顺序倒过来——原来先看 	arget.running，一行陈旧的 	rue 就永远压过活 Agent 的 idle。现在活 Agent 说话，快照只在宿主答不上来时兜底。
-- mps_list / mps_whoami 里的 usy 也走同一条判断（listSessions 与两处 ctivityOf），列表与守卫不会再各说各话。
+- core.isRunning(sessionId, row) 新增：优先向宿主解析真实 Agent 的 status，解析不到才回落到行上的 running / busy 快照。
+- #targetRunning 的判断顺序倒过来——原来先看 target.running，一行陈旧的 true 就永远压过活 Agent 的 idle。现在活 Agent 说话，快照只在宿主答不上来时兜底。
+- mps_list / mps_whoami 里的 busy 也走同一条判断（listSessions 与两处 activityOf），列表与守卫不会再各说各话。
 - mps_set_preset 的 E_PRESET_RUNNING、mps_remove 的 E_RM_RUNNING / E_RM_PARENT_RUNNING 全部改调 isRunningNow()；mps_set_preset 回执里的 liveNow 不再读快照。
 
 ### 为什么
 
-2026-12-02 实测：三个会话的账本分明以 	urn/end 收尾，mps_set_preset 却连续十分钟报 E_PRESET_RUNNING。原因是守卫读的是花名册投影里的 usy，它只在活跃度刷新时更新——回合结束不会把它改回来。用户看到的现象就是「这个预设改不了，它一直说在忙」。同一条快照也在挡 mps_remove，所以一个早就结束的子会话同样删不掉。
+2026-12-02 实测：三个会话的账本分明以 turn/end 收尾，mps_set_preset 却连续十分钟报 E_PRESET_RUNNING。原因是守卫读的是花名册投影里的 busy，它只在活跃度刷新时更新——回合结束不会把它改回来。用户看到的现象就是「这个预设改不了，它一直说在忙」。同一条快照也在挡 mps_remove，所以一个早就结束的子会话同样删不掉。
 
 判「忙」只能用活的 Agent；快照只能当兜底，而且必须是**排在活 Agent 之后**的兜底。
 
 ### 测试
 
-新增 	est/chief/preset-running-stale.test.mjs（4 条）：陈旧 unning: true + Agent 空闲 → 放行；Agent 真在跑 → 仍拒；宿主答不上来时按行判断（忙拒、闲放）；core.isRunning 对未知 id 与空串返回 false。全量 78 个测试文件、0 失败。
+新增 test/chief/preset-running-stale.test.mjs（4 条）：陈旧 running: true + Agent 空闲 → 放行；Agent 真在跑 → 仍拒；宿主答不上来时按行判断（忙拒、闲放）；core.isRunning 对未知 id 与空串返回 false。全量 78 个测试文件、0 失败。
 ## 2.7.0 — 2026-12-02
 
 **新增任务看板：左栏第二个座位（关系图之后），卡片瀑布流，点开是右侧抽屉。这一版只读——不建卡、不改状态、不写任何文件。**
@@ -1491,10 +1502,10 @@ level(s) = s === mainBrainId        ? 0
 
 修 1.7.1 的浏览器半边激活失败：用量热力图与左下角今日 token 一起消失。
 
-client.js 的 module.exports.apply() 末尾多了一行 eturn module.exports（1.7.0 加入内置预设隐藏逻辑时误留）。cordis 把 pply() 的返回值当成 effect 回调，非 void、非 disposable 就判 TypeError: Invalid effect 并整条不激活——实测桌面日志 dsh-meru-preset: failed: TypeError: Invalid effect + web boot: warning: 1 entry did not activate，关系图与用量面板一起黑掉。
+client.js 的 module.exports.apply() 末尾多了一行 return module.exports（1.7.0 加入内置预设隐藏逻辑时误留）。cordis 把 apply() 的返回值当成 effect 回调，非 void、非 disposable 就判 TypeError: Invalid effect 并整条不激活——实测桌面日志 dsh-meru-preset: failed: TypeError: Invalid effect + web boot: warning: 1 entry did not activate，关系图与用量面板一起黑掉。
 
-- client.js：删掉 pply() 尾部那行多余的 eturn module.exports，工厂本身仍返回 module.exports。
-- 新增 	est/client-activation.test.mjs：在 vm 沙箱里真跑工厂并真调 pply(ctx)，ctx.effect 复刻 cordis「返回非 undefined 非函数即抛 Invalid effect」的规则；曾经缺这一层，打包与静态断言全绿，界面却整块消失。反向验证：把那行 return 加回去，ctivating the browser half returns nothing 立即变红（1 pass / 1 fail）。
+- client.js：删掉 apply() 尾部那行多余的 return module.exports，工厂本身仍返回 module.exports。
+- 新增 test/client-activation.test.mjs：在 vm 沙箱里真跑工厂并真调 apply(ctx)，ctx.effect 复刻 cordis「返回非 undefined 非函数即抛 Invalid effect」的规则；曾经缺这一层，打包与静态断言全绿，界面却整块消失。反向验证：把那行 return 加回去，activating the browser half returns nothing 立即变红（1 pass / 1 fail）。
 ## 1.7.1
 
 内置预设只在界面隐藏，任务卡结单不再被旧快照回滚。
@@ -2326,7 +2337,7 @@ fork 子会话的三处缺陷（同一个 `lib/chief/fork-cards.js`，一次改�
 - 新增 `client.js`（浏览器半边，908 行）：`window.__ModuleLoader__.load({ id: 'dsh-meru-preset/client', factory(require) {...} })`，`require('react')`；两个座位 `sidebar.panellist`（id `meru-graph`, order 40）与 `main`（keyed `meru-graph`），都包在 `slots.inject(槽, () => slots.register(...))` 里。
 - 新增 `client-host.js` 与第十个 patch insert 行（`- id: meru-graph-client-host` / `name: dsh-meru-preset`）：**裸包名 row 是浏览器半边被伺服的唯一入口**——`@deepseek-ai/dsh-client-modules` 的 `resolveMeta()` 只对不含 `/` 的 specifier 生效，`dsh-meru-preset/chief` 这类子路径 row 读不到 `package.json` 的 `dsh.client`，之前 `__DSH_BOOT__.entries` 里根本没有本包。
 - 取数全走 client 侧：`ctx.get('sessions').list.getSnapshot()` + `ctx.get('workspaces').list.getSnapshot().archivedSessionIds`，过滤「非归档 / 非空白 / 有 cwd / 有 agentPreset / 非子代理」。**没有 webServer、没有 host 路由、没有 fetch**。
-- 判定对齐 core.listSessions()（收口）：只认 ow.cwd（不再用 workingDirectory 兜底）、ow.origin === 'subagent' 视同子代理（client 行没有 parentSession/delegationDepth，75 行里 43 行是子代理）、lank !== true、不在 **global** 归档集合（workspaces.list.getSnapshot().archivedSessionIds；不要读 	ables.workspaces[*] 那份，18 个全空）。修掉了「图比侧栏多 2 条」（9d0a04a… 与 session-44b94565…）。
+- 判定对齐 core.listSessions()（收口）：只认 row.cwd（不再用 workingDirectory 兜底）、row.origin === 'subagent' 视同子代理（client 行没有 parentSession/delegationDepth，75 行里 43 行是子代理）、blank !== true、不在 **global** 归档集合（workspaces.list.getSnapshot().archivedSessionIds；不要读 tables.workspaces[*] 那份，18 个全空）。修掉了「图比侧栏多 2 条」（b9d0a04a… 与 session-44b94565…）。
 - 设置页新增 `settings.section`（id `meru-graph`）：启用开关 + 球透明度（20–100，默认 70）+ 球大小（40–240，默认 100），统一存 `localStorage['msv.settings.v1']`。关掉时卸座位、卸视图样式、断开主题观察器，只留设置页自己的样式表（否则设置页会塌成一横排）。
 - `lib/chief/core.js`：状态与花名册的写盘改为串行队列 `#queuedWrite(task)`，临时文件名带自增序号（`` `${file}.${++this.writeSeq}.tmp` ``），修掉 1.0.35 里两处写盘共用 `<file>.tmp` 导致的 `ENOENT rename`。
 - 新增 `test/client-half.test.mjs`（8 条）：manifest 声明 client half；`exports['./client']` 与 `files` 含 `client.js`；裸行存在且 `client-host.js` 带 `export function apply()`；ModuleLoader 包装；取数走 sessions/workspaces 两份快照且无 `fetch(`；开关持久化与 `dropSeats/dropStyles`；设置页样式表独立于开关；`settings.section` 注册在开关分支之外；写盘串行与唯一 tmp 名。
