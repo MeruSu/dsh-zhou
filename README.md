@@ -624,3 +624,5 @@ node tools/preset-healthcheck.mjs --json
 - **已知死重，不清理**：历史中 2 个提交曾把 `.npm-cache/` 提进树（93 个 blob，约 17 MB，`.git` 因此约 18.5 MB）。无凭据泄漏、`node_modules` 从未进树。要清需重写全部 SHA 并重打所有 tag，代价大于收益。
 - 防复发：`.gitignore` 已含 `.npm-cache/` 与 `node_modules/`；推之前跑一次 `git status --short` 确认无意外。
 
+写文档、打 tag、发版之前，先看 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
