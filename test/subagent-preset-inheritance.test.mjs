@@ -37,7 +37,7 @@ const PRESETS = ['temp', 'wisteria', 'mutabilis', 'orchid', 'hydrangea', 'begoni
 
 function blocks() {
   const parts = text.split('\n- insert:\n');
-  assert.equal(parts.length - 1, 11, 'the patch document has eleven top-level inserts');
+  assert.equal(parts.length - 1, 10, 'the patch document has ten top-level inserts (seven presets plus three host rows)');
   return parts.slice(1).map((chunk) => {
     const preset = (chunk.match(/^ {4}- id: preset-([\w-]+)/m) ?? [])[1];
     return { preset, chunk };
@@ -94,9 +94,9 @@ function descriptionFor(config) {
   return `Agent preset for this child. ${fallback}`;
 }
 
-// 3.10.0: temp-read is the read-only stand-in and ships no tool-subagent, so it
-// is not part of the inheritance contract.
-const parsed = blocks().filter((block) => block.preset !== undefined && block.preset !== 'temp-read');
+// 3.18.0: temp-read is gone, so every shipped preset is part of the inheritance
+// contract again.
+const parsed = blocks().filter((block) => block.preset !== undefined);
 
 test('every shipped preset leaves the subagent preset to inheritance', () => {
   const seen = [];

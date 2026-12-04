@@ -1042,49 +1042,6 @@
 # 重启；下面这几个值只是那个文件不存在时写进去的首跑默认值。
 # 不发送任何消息/回执/卡片/心跳；唯一痕迹是 storages/temp-auto-archive.log（纯文本，
 # 保留 logRetentionDays 天）。定时器 unref，启动时不扫，首轮在 sweepMinutes 之后。
-- insert:
-    - id: preset-temp-read
-      name: '@deepseek-ai/dsh-agent-preset'
-      config:
-        id: temp-read
-        name: Temp Read 只读代答
-        description: 只读代答：替忙着的会话回答一条消息——能读文件、能搜索，不能写、不能跑命令。
-        order: 13
-        plugins:
-          - id: persona
-            name: '@deepseek-ai/dsh-persona'
-            config:
-              prefix: |-
-                You are a read-only stand-in. A Session was busy, so its question was handed to you; answer it from what you can read, and change nothing.
-              complete: true
-              includeRuntimeContext: false
-          - id: agent-instructions
-            name: '@deepseek-ai/dsh-agent-instructions'
-            config:
-              maxBytes: 65536
-          - id: tool-fs
-            name: '@deepseek-ai/dsh-tool-fs'
-            config:
-              # 3.10.0: 只读是真的不给工具，不是靠提示词约束
-              applyPatch: false
-              read: true
-              write: false
-              edit: false
-              readImage: true
-          - id: tool-fs-search
-            name: '@deepseek-ai/dsh-tool-fs-search'
-            config:
-              sampleOverCapGlobResults: false
-          - id: tool-ask-user
-            name: '@deepseek-ai/dsh-tool-ask-user'
-          - id: skill-filesystem
-            name: '@deepseek-ai/dsh-skill-filesystem'
-            config:
-              customSkillDirs:
-                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
-                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('dsh-zhou/package.json')), 'skills')
-          - id: chief-tools
-            name: dsh-zhou/chief
 
 - insert:
     - id: temp-archive

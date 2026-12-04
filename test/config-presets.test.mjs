@@ -75,3 +75,12 @@ test('3.10.0: a busy target is waited for by default, and every value falls back
     assert.equal(normalizeConfig({ sendWaitBypassCount: bad }).sendWaitBypassCount, 3, `sendWaitBypassCount ${String(bad)}`);
   }
 });
+
+test('3.18.0: the stand-in is locked to read-only unless a deployment turns it off', () => {
+  assert.equal(DEFAULT_CONFIG.standInReadOnly, true, 'the lock is on by default');
+  assert.equal(normalizeConfig({}).standInReadOnly, true);
+  assert.equal(normalizeConfig({ standInReadOnly: false }).standInReadOnly, false);
+  for (const bad of [0, 1, 'yes', 'no', null, {}, []]) {
+    assert.equal(normalizeConfig({ standInReadOnly: bad }).standInReadOnly, true, `standInReadOnly ${String(bad)}`);
+  }
+});

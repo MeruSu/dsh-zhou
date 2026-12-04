@@ -23,16 +23,17 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const file = path.join(here, '..', 'cordis.patch.yml');
 const text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 
-// 3.10.0 added temp-read: the read-only stand-in that answers for a busy Session.
-const ROSTER = ['begonia', 'hydrangea', 'mutabilis', 'orchid', 'prunus', 'temp', 'temp-read', 'wisteria'];
+// 3.18.0 dropped temp-read: the stand-in is a plain `temp` Session locked to
+// read-only, so the roster is back to temp plus the six 六官.
+const ROSTER = ['begonia', 'hydrangea', 'mutabilis', 'orchid', 'prunus', 'temp', 'wisteria'];
 
 function blocks() {
   const parts = text.split('\n- insert:\n');
-  // Eleven top-level inserts: eight preset blocks plus temp-archive, the bare
+  // Ten top-level inserts: seven preset blocks plus temp-archive, the bare
   // client row and the usage host row. The bare row is named by the bare
   // package specifier, which is what lets dsh-client-modules attach client.js,
   // and its module is graph-host.js.
-  assert.equal(parts.length - 1, 11, 'the patch document has eleven top-level inserts (eight presets plus three host rows)');
+  assert.equal(parts.length - 1, 10, 'the patch document has ten top-level inserts (seven presets plus three host rows)');
   return parts.slice(1).map((chunk) => {
     const preset = (chunk.match(/^ {4}- id: preset-([\w-]+)/m) ?? [])[1];
     return { preset, chunk };
@@ -67,10 +68,9 @@ function list(entry, key) {
 
 const parsed = blocks();
 
-// 3.10.0: temp-read is the read-only stand-in. It must not delegate (that is the
-// point of a stand-in), so it ships no tool-subagent entry at all; every other
-// preset inherits the parent's preset through that entry.
-const DELEGATING = parsed.filter((block) => block.preset !== undefined && block.preset !== 'temp-read');
+// 3.18.0: every shipped preset inherits the parent's preset through that entry —
+// the stand-in no longer has a preset of its own, so there is nothing to exclude.
+const DELEGATING = parsed.filter((block) => block.preset !== undefined);
 
 test('the shipped delegating preset blocks each leave the subagent preset unset', () => {
   const seen = new Set();
@@ -81,13 +81,13 @@ test('the shipped delegating preset blocks each leave the subagent preset unset'
     assert.equal(scalar(entry, 'agentPreset'), undefined, `${preset}: agentPreset is omitted`);
     seen.add(preset);
   }
-  assert.deepEqual([...seen].sort(), ROSTER.filter((preset) => preset !== 'temp-read'));
+  assert.deepEqual([...seen].sort(), ROSTER);
 });
 
-test('3.10.0: temp-read cannot delegate, so it ships no tool-subagent entry', () => {
-  const block = parsed.find((candidate) => candidate.preset === 'temp-read');
-  assert.ok(block, 'a temp-read block exists');
-  assert.equal(/@deepseek-ai\/dsh-tool-subagent/u.test(block.chunk), false, 'temp-read has no tool-subagent: a stand-in answers, it does not delegate');
+test('3.18.0: temp is an ordinary preset again, so it may delegate', () => {
+  const block = parsed.find((candidate) => candidate.preset === 'temp');
+  assert.ok(block, 'a temp block exists');
+  assert.equal(/@deepseek-ai\/dsh-tool-subagent/u.test(block.chunk), true, 'temp mounts tool-subagent like every other preset; the stand-in is locked by sandbox mode, not by having no tools');
 });
 
 test('3.0.0: none of the deleted legacy blocks comes back', () => {

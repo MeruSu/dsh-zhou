@@ -20,8 +20,8 @@ isolateDshHome();
 const CALLER = { id: 's-caller', title: 'caller', cwd: 'C:/work' };
 const TARGET = 's-busy';
 
-function makeWorld({ running = false, allowSpawn = true } = {}) {
-  const state = { delivered: [], injected: [], creates: [], renames: [], cancels: [] };
+function makeWorld({ running = false, allowSpawn = true, appendThrows = false } = {}) {
+  const state = { delivered: [], injected: [], creates: [], renames: [], cancels: [], events: [] };
   const target = {
     id: TARGET,
     status: running ? 'running' : 'idle',
@@ -58,8 +58,17 @@ function makeWorld({ running = false, allowSpawn = true } = {}) {
         standIn = {
           id,
           status: 'idle',
-          session: { id },
-          followup(message) { state.injected.push(message); },
+          session: {
+            id,
+            append(type, data) {
+              if (appendThrows) throw new Error('append refused by the Host');
+              state.events.push({ type, data });
+            },
+          },
+          followup(message) {
+            state.events.push({ type: 'user/message', data: { id: message.id } });
+            state.injected.push(message);
+          },
         };
         return { sessionId: id };
       },
@@ -112,16 +121,45 @@ test('just_ask to an idle target is an ordinary delivery: no stand-in, no new Se
   assert.equal(state.delivered.length, 1);
 });
 
-test('just_ask to a busy target opens a temp-read stand-in and never touches the target', async () => {
+test('just_ask to a busy target opens a temp stand-in and never touches the target', async () => {
   const { core, state } = makeWorld({ running: true });
   const receipt = await core.send({ to: TARGET, message: '这个项目的入口在哪？', sender: CALLER, justAsk: true });
   assert.equal(receipt.ok, true);
   assert.equal(receipt.delivered, false, 'the busy target received nothing');
   assert.deepEqual(receipt.standIn, { sessionId: 's-standin-1', target: TARGET });
-  assert.deepEqual(state.creates, [{ cwd: 'C:/work', agentPreset: 'temp-read' }], 'a blank temp-read Session in the target workspace');
+  assert.deepEqual(state.creates, [{ cwd: 'C:/work', agentPreset: 'temp' }], '3.18.0: the stand-in is a plain temp Session');
   assert.equal(state.cancels.length, 0, 'the target must not be interrupted');
   assert.equal(state.delivered.length, 0, 'and must not receive the message');
   assert.equal(state.injected.length, 1, 'the stand-in gets it exactly once');
+});
+
+test('3.18.0: the stand-in is locked to read-only before its first message', async () => {
+  const { core, state } = makeWorld({ running: true });
+  const receipt = await core.send({ to: TARGET, message: '入口在哪', sender: CALLER, justAsk: true });
+  const sandbox = state.events.filter((event) => event.type === 'sandbox/mode');
+  assert.equal(sandbox.length, 1, 'exactly one sandbox/mode event');
+  assert.deepEqual(sandbox[0].data, { mode: 'read-only' });
+  const firstMessage = state.events.findIndex((event) => event.type === 'user/message');
+  const lock = state.events.findIndex((event) => event.type === 'sandbox/mode');
+  assert.ok(firstMessage > lock, 'the lock must land before the first user/message, or turn one is composed against the old mode');
+  assert.equal(receipt.note.includes('read-only lock: skipped'), false, 'a lock that landed needs no excuse');
+});
+
+test('3.18.0: standInReadOnly false leaves the stand-in on the temp preset sandbox', async () => {
+  const { core, state } = makeWorld({ running: true, config: { standInReadOnly: false } });
+  const receipt = await core.send({ to: TARGET, message: '入口在哪', sender: CALLER, justAsk: true });
+  assert.equal(receipt.ok, true);
+  assert.deepEqual(state.events.filter((event) => event.type === 'sandbox/mode'), [], 'no mode event when the lock is off');
+  assert.equal(state.injected.length, 1, 'the question is still asked');
+  assert.equal(receipt.note.includes('read-only lock'), false);
+});
+
+test('3.18.0: a lock that cannot be written warns once and never blocks the answer', async () => {
+  const { core, state } = makeWorld({ running: true, appendThrows: true });
+  const receipt = await core.send({ to: TARGET, message: '入口在哪', sender: CALLER, justAsk: true });
+  assert.equal(receipt.ok, true, 'the delivery must survive a failed lock');
+  assert.equal(state.injected.length, 1, 'the stand-in still receives the question');
+  assert.match(receipt.note, /read-only lock: skipped \(append refused by the Host\)/u);
 });
 
 test('the stand-in message carries the artifact, the original text, the read-only rule and the reply route', async () => {
@@ -142,7 +180,7 @@ test('a busy target with no wait_seconds uses the deployment window, which is 30
   assert.equal(normalizeConfig({ sendWaitSeconds: 0 }).sendWaitSeconds, 0, 'while 0 is still the old behaviour');
 });
 
-test('temp and temp-read can send, and they do not get the coordination tools', () => {
+test('temp can send, and it does not get the coordination tools', () => {
   const regs = [];
   const ctx = {
     tools: { register(definition, options) { regs.push({ name: definition.name, when: options?.when }); return () => {}; } },
@@ -151,7 +189,7 @@ test('temp and temp-read can send, and they do not get the coordination tools', 
   };
   registerTools(ctx, { config: { deliveryTimeoutMs: 1000 }, hasReplyWork() { return false; }, async send() { return {}; } });
   const activation = (preset) => ({ agent: { id: 'agent-1', session: { header: { agentPreset: preset } } } });
-  for (const preset of ['temp', 'temp-read']) {
+  for (const preset of ['temp']) {
     const visible = regs.filter((entry) => (typeof entry.when === 'function' ? entry.when(activation(preset)) : true)).map((entry) => entry.name);
     assert.ok(visible.includes('mps_send'), `${preset} must be able to send`);
     // mps_handover is deliberately ungated since 1.7.0, so it is not in this list.
@@ -161,18 +199,8 @@ test('temp and temp-read can send, and they do not get the coordination tools', 
   }
 });
 
-test('the temp-read preset is read-only because the tools are not there', () => {
+test('3.18.0: the temp-read preset is gone from the deployment file', () => {
   const yaml = readFileSync(new URL('../../cordis.patch.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  const at = yaml.indexOf('id: preset-temp-read');
-  assert.ok(at >= 0, 'the temp-read preset must exist');
-  const block = yaml.slice(at, yaml.indexOf('- insert:', at));
-  for (const needed of ['@deepseek-ai/dsh-tool-fs', '@deepseek-ai/dsh-tool-fs-search']) {
-    assert.ok(block.includes(needed), `temp-read must mount ${needed}`);
-  }
-  for (const forbidden of ['@deepseek-ai/dsh-tool-pwsh', '@deepseek-ai/dsh-tool-bash', '@deepseek-ai/dsh-tool-jobs', '@deepseek-ai/dsh-tool-schedule']) {
-    assert.equal(block.includes(forbidden), false, `temp-read must not mount ${forbidden}`);
-  }
-  assert.match(block, /read: true/u);
-  assert.match(block, /write: false/u);
-  assert.match(block, /edit: false/u);
+  assert.equal(yaml.includes('id: preset-temp-read'), false, 'the stand-in no longer needs a preset of its own');
+  assert.equal(yaml.includes('id: temp-read'), false, 'and no preset declares that id');
 });

@@ -15,7 +15,7 @@
 >
 > 这不是自动升级：npm 上两个包是独立的名字，装过旧包的人必须自己换一次。旧包会被 `deprecate` 指向新包。
 >
-> **预设 id 一个都没变**：`wisteria` / `mutabilis` / `orchid` / `hydrangea` / `begonia` / `prunus` / `temp` / `temp-read` 全部照旧，存储目录（`meru-usage` / `session-core` / `temp-auto-archive`）与已有会话、任务台账都不受影响。改的是**包的签名**，不是预设，不用重新配一遍。
+> **改名那一步没有动预设 id**：`wisteria` / `mutabilis` / `orchid` / `hydrangea` / `begonia` / `prunus` / `temp` 全部照旧（`temp-read` 是 3.18.0 单独删掉的，与改名无关），存储目录（`meru-usage` / `session-core` / `temp-auto-archive`）与已有会话、任务台账都不受影响。改的是**包的签名**，不是预设，不用重新配一遍。
 
 这份文件随插件走，装好之后**先读它**。
 
@@ -41,7 +41,6 @@
 | `hydrangea` | Hydrangea 侦察 | 夏官司马 | 定期巡视、盯外部来源、报情报；只报不取回 |
 | `begonia` | Begonia 审计 | 秋官司寇 | 独立复核、读源码核事实、找错、卡门 |
 | `prunus` | Prunus 开发 | 冬官司空 | 写代码、装插件、改配置；README 与技能文档也归它 |
-| `temp-read` | Temp Read 只读代答 | — | 只读代答（3.10.0）：忙着的会话被提问时由它代答；能读文件、能搜索，**没有写工具也没有命令工具** |
 
 > **3.0.0（breaking，2026-12-02）删掉了五个历史预设**：`chief`、`maid`、`captain`、`dev`、`clerk`。
 > 现在这个包只发 `temp` 与六官。`order` 1–5 是空号，故意不重排。旧会话若仍指向被删预设，
@@ -395,7 +394,11 @@ if (!mem.bootSwept) { mem.bootSwept = true; void sweep(); }
 
 **回执里的 `deliveredAtHead`** 说明这条消息是不是真的抢到了下一轮的开头；不是时 `deliveredAtHeadReason` 给出七种原因之一：`interrupts-off`（部署关了打断）、`cooldown`（冷却中）、`ping-pong`（两个会话互相打断太频繁）、`pre-cancel`（取消前就放弃了）、`post-cancel-restored`（取消后恢复成排队）、`duplicate`（同一条消息已经在收件箱里）、`lost`（取消后投递失败，`failed` / `lost` 列出要重发的 id）。
 
-**问一个正在忙的会话（3.10.0 的 `just_ask`）**：目标在跑一轮时，`just_ask: true` 不去碰它——核心在**目标的工作目录**里 blank 新建一个 `temp-read` 只读会话，首条消息里带三样东西：目标的交接单（`buildHandoffArtifact` 的产出，说明它在做什么、做到哪）、你的原话、以及「只回答这一条，别做别的」的约束和回信地址（`mps_send({ to: 你, kind: 'conclusion', closing: true })`）。替身没有 `tool-pwsh`/`tool-bash`/`tool-fs` 的写权限，**只读是真的不给工具**，不是靠提示词拦。目标那一刻不被打断、也不进收件箱，回执里 `standIn: { sessionId, target }` 指明是谁在替它答。目标空闲时 `just_ask` 就是一次普通投递，不会多建会话；`allowSpawn` 关掉的部署退回「直接投给忙目标」并在 `note` 里说明。`just_ask` 与 `wait_seconds` 互斥，同传报 `E_SEND_ARGS`。
+**问一个正在忙的会话（3.10.0 的 `just_ask`，3.18.0 起替身是 `temp`）**：目标在跑一轮时，`just_ask: true` 不去碰它——核心在**目标的工作目录**里 blank 新建一个 `temp` 替身会话，并在**首条消息之前**往它的账本写一条 `sandbox/mode = read-only` 事件，再把三样东西当成首条消息投进去：目标的交接单（`buildHandoffArtifact` 的产出，说明它在做什么、做到哪）、你的原话、以及「只回答这一条，别做别的」的约束和回信地址（`mps_send({ to: 你, kind: 'conclusion', closing: true })`）。
+
+> **3.18.0 之前只读靠"不给工具"**（独立的 `temp-read` 预设，不挂写工具与命令工具）。现在只读靠**沙箱锁**：`session.append('sandbox/mode', { mode: 'read-only' })`，与内核自己的 `setSandboxMode()` 是同一个机制，执行侧由 `sandboxPolicy.resolve()` 按最后一条事件取模。锁只写替身自己那一个会话，其它 `temp` 会话不受影响；锁写在首条消息之前，否则第一轮已经按旧模式排好了。`standInReadOnly: false` 关掉它，替身就拿 `temp` 的默认权限。
+
+锁写不进去（会话对象没有 `append()`、或 `append` 抛错）时**只 warn 一次**，回执 `note` 追加 `read-only lock: skipped (原因)`，消息照常投递——一个能写的替身仍然比一个没人回答的问题好。目标那一刻不被打断、也不进收件箱，回执里 `standIn: { sessionId, target }` 指明是谁在替它答。目标空闲时 `just_ask` 就是一次普通投递，不会多建会话；`allowSpawn` 关掉的部署退回「直接投给忙目标」并在 `note` 里说明。`just_ask` 与 `wait_seconds` 互斥，同传报 `E_SEND_ARGS`。
 
 **限速**：同一个目标每 `sendCooldownSeconds`（默认 10 秒）最多一次打断；每 `sendInterruptsPerMinute`（默认 3）次/分钟；两个会话之间 `sendPingPongPerMinute`（默认 2）次/分钟。
 

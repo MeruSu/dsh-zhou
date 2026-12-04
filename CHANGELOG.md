@@ -1,3 +1,31 @@
+## 3.18.0 — 2026-12-04
+
+### 改变：删掉 `temp-read`，替身改用 `temp` + 沙箱锁 `read-only`
+
+`temp-read` 这个预设只为 `just_ask` 的替身存在，而它"只读"的做法是**不挂写工具和命令工具**。代价是一整个预设、一整块 `cordis.patch.yml`、以及一次只读断言，全都在替一个调用方服务。3.18.0 把替身换成普通的 `temp`，只读改由插件**写一条沙箱事件**来保证。
+
+**升级影响**：`temp-read` 这个预设 id 不存在了。部署的 `cordis.patch.yml` 里如果还有 `id: preset-temp-read` 那一块，删掉即可（本包自带的已经删了）；没有会话会因为这条改动卡住——`temp-read` 从来只由核心内部创建。
+
+**怎么锁的**
+- 替身建出来、**首条消息之前**，插件对那一个会话执行 `session.append('sandbox/mode', { mode: 'read-only' })`。这就是内核自己的 `setSandboxMode()` 做的事（`@deepseek-ai/dsh-sandbox-policy` 里一行），执行侧由 `sandboxPolicy.resolve()` 按最后一条 `sandbox/mode` 取模。插件不 import 宿主包，只用手册式的稳定 API。
+- 顺序有测试钉住：这条事件必须排在替身账本里第一条 `user/message` **之前**，否则第一轮已经按旧模式排好，锁等于晚了一步。
+- 只写替身自己那一个会话；别的 `temp` 会话一条事件都不碰。
+
+**开关与降级**
+- `standInReadOnly`（默认 `true`）。关掉后不写事件，替身拿 `temp` 的默认权限。
+- 会话对象没有 `append()` 或 `append` 抛错 → **只 warn 一次**，回执 `note` 追加 `read-only lock: skipped (原因)`，消息照常投递。能写的替身比没人回答的问题好；但原因必须留在回执里，不能静默。
+
+**代码**
+- `lib/chief/handoff.js`：`openSession` 新增可选 `sandboxMode`，在 `findAgent` 之后、注入首条消息之前调用新的 `applySandboxMode()`；结果回 `sandboxMode` / `sandboxModeSkipped`。
+- `lib/chief/core.js`：`STAND_IN_PRESET = 'temp'`；`#askStandIn` 在配置开着时把 `sandboxMode: 'read-only'` 交给 `openSession`，锁失败时 warn 一次并把原因拼进 `note`。
+- `lib/chief/config.js`：新增 `standInReadOnly: true`。
+- `cordis.patch.yml`：删掉 `preset-temp-read` 整块（43 行）；`tools.js`、`prompt.js`、README 里对 `temp-read` 的引用同步改掉。
+
+**测试**
+- `test/chief/just-ask.test.mjs`：替身断言改成 `temp`；新增三条——替身账本里 `sandbox/mode` 是 `read-only` 且排在第一条 `user/message` 之前、`standInReadOnly: false` 时不写该事件、`append` 抛错时投递照常且回执带 `read-only lock: skipped`。
+- `test/subagent-presets.test.mjs`、`test/subagent-preset-inheritance.test.mjs`：预设块从 8 个回到 7 个。
+- 反证：把 `sandboxMode` 挪到首条消息之后 → 顺序用例红；把 `standInReadOnly` 判断去掉 → "关掉配置不写事件"红。
+
 ## 3.17.1 — 2026-12-04
 
 ### 外观：换上正式的图标与一句话说明
