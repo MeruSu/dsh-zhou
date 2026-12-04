@@ -1,6 +1,6 @@
 // Pre-publish gate for dsh-zhou (and any package in this workspace).
 // Runs before C:\Meru\Shared\scripts\publish-preset.ps1, which only screens
-// test/ and node_modules/. This one also screens skills/, credentials, probe
+// test/ and node_modules/. This one also screens credentials, probe
 // leftovers, checks the version really moved past the registry, and checks the
 // CHANGELOG has an entry. Exit code 1 = do not publish.
 //
@@ -89,8 +89,7 @@ if (!tgz) {
 
   const forbidden = [
     [/^package\/(test|tests|node_modules)\//, 'test/ or node_modules/'],
-    [/^package\/skills\/[^/]+\/(?!SKILL\.md$)/, 'skills/<name>/<file other than SKILL.md>'],
-    [/^package\/skills\/\.gitkeep$/, 'skills/.gitkeep'],
+    [/^package\/skills\//, 'skills/ (the package ships no skill roots)'],
     [/\.npmrc$/, '.npmrc'],
     [/\.env(\.|$)/, '.env'],
     [/(凭据|credential)/i, 'credential file'],
@@ -111,41 +110,12 @@ if (!tgz) {
   if (fs.existsSync(path.join(pkgDir, 'README.md')) && !entries.includes('package/README.md')) {
     fail.push('README.md exists in the package dir but is not in the tarball');
   }
-  // Skills shipped with the package (1.2.6): the preset carries two handbooks,
-  // nothing else. Each one must be a single SKILL.md whose frontmatter parses,
-  // whose `name` is kebab-case and equals its directory, and whose description
-  // is one line — the same shape the loader insists on.
-  const skillsDir = path.join(pkgDir, 'skills');
-  if (fs.existsSync(skillsDir)) {
-    const dirs = fs.readdirSync(skillsDir, { withFileTypes: true }).filter((d) => d.isDirectory());
-    if (dirs.length === 0) fail.push('skills/ exists but holds no skill directory');
-    for (const dir of dirs) {
-      const rel = `skills/${dir.name}/SKILL.md`;
-      const abs = path.join(skillsDir, dir.name, 'SKILL.md');
-      if (!fs.existsSync(abs)) {
-        fail.push(`${rel} is missing`);
-        continue;
-      }
-      if (!entries.includes(`package/${rel}`)) fail.push(`tarball is missing package/${rel}`);
-      const text = fs.readFileSync(abs, 'utf8');
-      const front = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text);
-      if (front === null) {
-        fail.push(`${rel}: frontmatter is not delimited by --- lines`);
-        continue;
-      }
-      const body = front[1];
-      const name = /^name:\s*(\S+)\s*$/m.exec(body)?.[1];
-      if (name === undefined) fail.push(`${rel}: frontmatter has no name`);
-      else {
-        if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) fail.push(`${rel}: name "${name}" is not kebab-case`);
-        if (name !== dir.name) fail.push(`${rel}: name "${name}" does not match its directory "${dir.name}"`);
-      }
-      const description = /^description:\s*(.+)$/m.exec(body)?.[1];
-      if (description === undefined || description.trim() === '') fail.push(`${rel}: frontmatter has no description`);
-      else if (body.split(/\r?\n/).filter((line) => /^description:/.test(line)).length !== 1) {
-        fail.push(`${rel}: description must be a single line`);
-      }
-    }
+  // 3.19.0: the package no longer ships skill roots. The only skill directory
+  // the host scans should be the one that comes from @deepseek-ai/dsh-agent-preset;
+  // shipping our own made every profile list the same presets twice. Its absence
+  // is now the expected state, and its presence a hard failure.
+  if (fs.existsSync(path.join(pkgDir, 'skills'))) {
+    fail.push('skills/ must not exist in the package directory (3.19.0 dropped it)');
   }
 }
 

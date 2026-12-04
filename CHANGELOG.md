@@ -1,3 +1,22 @@
+## 3.19.0 — 2026-12-04
+
+### 包里不再带技能，用法文档只放 GitHub 的 `docs/`
+
+这个包从 1.2.6 起把自己的 `skills/` 目录挂进每个预设的 `customSkillDirs`，和 DSH 官方那份并排。装在一台有很多预设的机器上，同一本手册会按预设数量重复出现；更麻烦的是，这个额外的技能根在安装半途而废时最先坏掉（目录被削成墓碑、`SKILL.md` 被删空都发生过），而它本身不是 RS 必需的东西。
+
+3.19.0 起：
+
+- **不再随包发 `skills/`**：`package.json` 的 `files` 去掉它，仓库里也没有这个目录了。`cordis.patch.yml` 里 7 个 `customSkillDirs:` 都只剩 `@deepseek-ai/dsh-agent-preset` 那一个根。
+- **用法文档挪到 `docs/lead-init.md`**：原来 `skills/lead-init/SKILL.md` 的正文原样保留，去掉 YAML frontmatter，加了一段「它原来在包里、现在在 GitHub」的说明。`docs/` 进 git，但不进 tarball。
+- **发布门收紧**：`tools/precheck-publish.mjs` 不再逐个校验 `skills/<name>/SKILL.md` 的 frontmatter，改成一条硬规则——tarball 里出现 `package/skills/` 任何条目即失败；仓库里若又长出 `skills/` 目录也直接失败。
+- **体检脚本同步**：`tools/preset-healthcheck.mjs` 的 `KEY_DIRS` 去掉 `skills`（不再随包，扫它只剩「看有没有被装回来」的意义）。
+
+已知边界：装过 3.18.x 的 profile 里，旧包解出来的 `skills/` 目录会留在磁盘上直到重装；`dsh plugin add` 覆盖安装时 npm 会把它删掉，`pnpm add` 不会。升级后跑一次 `tools/preset-healthcheck.mjs`，看 `lib / view / usage / locale` 四个关键目录即可，`skills/` 已不在检查范围内。
+
+验证：全量 112 个测试文件逐文件 0 失败（新增 `test/no-shipped-skills.test.mjs` 5 条，钉住 `files` 不含 `skills`、磁盘上没有 `skills/`、`docs/lead-init.md` 存在且不带 frontmatter、patch 里没有 `dsh-zhou/package.json` 的技能根且官方根仍在、发布门里有两道 `skills` 规则）；隔离 profile 装包起宿主，日志里没有任何 `dsh-zhou/skills` 行，官方技能根照常加载。
+
+---
+
 ## 3.18.1 — 2026-12-04
 
 ### 收紧：替身锁不上就**不投递**（3.18.0 是「warn 后继续」）

@@ -4,10 +4,10 @@
  *
  * 背景：2026-11-27 与 2026-12-02 两次事故，都是「在宿主运行中对 desktop profile 跑
  * pnpm add / dsh plugin add」→ pnpm 重链 node_modules → 正在被宿主使用的包目录被削掉
- * （一次是 skills\ 变 delete-pending 墓碑，一次是 view\ / usage\ / skills\ 被删空）。
+ * （一次是 skills\ 变 delete-pending 墓碑，一次是 view\ / usage\ 被删空）。
  * 这个脚本不改任何东西，只回答三个问题：
  *   1) 装了哪些文件、发布包里有哪些文件，差在哪（缺 / 多）
- *   2) 关键目录（lib / view / usage / skills / locale）是否打不开（墓碑）或为空
+ *   2) 关键目录（lib / view / usage / locale）是否打不开（墓碑）或为空
  *   3) 实装版本号 vs 目标版本号
  *
  * 用法：
@@ -41,7 +41,8 @@ function defaultInstallDir() {
 }
 
 const DEFAULT_DIR = defaultInstallDir();
-const KEY_DIRS = ['lib', 'view', 'usage', 'skills', 'locale'];
+// 3.19.0: skills/ 不再随包，扫它的意义只剩「看它有没有被重新装回来」，故移出关键目录。
+const KEY_DIRS = ['lib', 'view', 'usage', 'locale'];
 const ALLOW_EXTRA = new Set(['diag.jsonl', 'node_modules', '.bin', 'package.json.bak']);
 
 function parseArgs(argv) {

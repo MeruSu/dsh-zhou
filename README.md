@@ -431,7 +431,7 @@ if (!mem.bootSwept) { mem.bootSwept = true; void sweep(); }
 
 ### 工具面要定期收整（主脑协调 begonia 做）
 
-工具面 = 一个会话不开任何按需组时直接看得见的工具，由 `tool-manager.json` 里该预设的 `disabled` + `groups` 决定；没列进去的 = 常驻。装了新插件它会悄悄变肥，而真正每轮都用的那几个可能藏在按需组里。**建议每两周一次**，流程与坑全在随包技能 `skills/tool-face-audit/SKILL.md`，这里只说分工：
+工具面 = 一个会话不开任何按需组时直接看得见的工具，由 `tool-manager.json` 里该预设的 `disabled` + `groups` 决定；没列进去的 = 常驻。装了新插件它会悄悄变肥，而真正每轮都用的那几个可能藏在按需组里。**建议每两周一次**，流程与坑在下面这几步里，这里只说分工：
 
 - **主脑（`wisteria`）**：定节奏、发体检、点头。不要自己改 `tool-manager.json`。
 - **审计（`begonia`）**：发问卷（固定格式：`常驻没用=…；按需常用=…；缺=…；备注=一句话`）、收回复、只对「同一预设下两票以上」的结论动手、跑策略校验、**先把备份路径 + sha256 + 草案给主脑看再写**、记账本。
@@ -512,16 +512,18 @@ Configuration is not migrated between versions: a key that changed name is simpl
 
 - 令牌：`C:\Meru\Shared\notes\凭据-全部令牌.md` 的「表三 npm」（账号 `merusu`，用较新那一枚）。明文不进仓库、不进报告、不进包内、不回显终端。
 - 工具：`C:\Meru\Shared\scripts\publish-preset.ps1`，支持 `-DryRun` 预演与 `-TmpDir` 指定临时目录。它自带 `whoami` 校验、pack 后算 sha256+sha512、检查 tarball 无 `test/`、发布后回拉 registry 比 integrity。
-- 门槛（少一条别发）：版本号真升；`CHANGELOG.md` 有条目；tarball 内无 `test/`、无凭据、无探针残留；`skills/` 只允许 `skills/<name>/SKILL.md`（`tools/precheck-publish.mjs` 会逐个校验 frontmatter：`name` = 目录名、kebab-case、`description` 单行），别的一律判违规；报告写清字节数、条目数、sha256、shasum。
+- 门槛（少一条别发）：版本号真升；`CHANGELOG.md` 有条目；tarball 内无 `test/`、无凭据、无探针残留、**不许出现 `skills/`**（3.19.0 起技能根只保留 DSH 官方那一份；`tools/precheck-publish.mjs` 会把 `package/skills/` 任何条目判违规）；报告写清字节数、条目数、sha256、shasum。
 - 发布后：回拉 registry 校验 `dist.integrity` 与 `dist.shasum` 与本地一致，把结果贴进报告。失败不许换版本号重发掩盖——先报卡在哪。
 - 留档：仓库 `dist/` 只放当前版本的 tgz（`.gitignore` 已不再忽略它，发完跟着提交），历史版本一律放 `C:\Meru\WorkSpace\DeveloperPrunus\Plugins\dist\`——仓库不背 500 KB × N 的历史包，留档目录才是全套。
 - 装机（写进 profile 的 `node_modules`）归 lead：装机与回滚要绑在知道全部写面的人手上。要装就先备份并贴出备份路径。
 
 **别手搓 `.npmrc`。** 一次错误的 `-replace` 能把整份凭据文件写成 0 字节；用脚本，脚本有尺寸守卫。
 
+**用法文档在 `docs/`，不在包里。** 3.19.0 起这个包不随包发 `skills/`——手册类内容（例如 `docs/lead-init.md`：主脑接手新机器时怎么建 soul 纪律、怎么收工具面）以普通 Markdown 放在仓库 `docs/` 下，进 git、不进 tarball。装好之后想看，去 GitHub 上读同一份。
+
 ## 十二、装完怎么自检
 
-装完（或怀疑目录被动过）先跑一次 `tools/preset-healthcheck.mjs`。它**只读**，不改任何文件，回答三件事：装了哪些文件、发布包里有哪些文件、差在哪；`lib / view / usage / skills / locale` 五个关键目录能不能打开、是不是空的；实装版本号与目标版本号是否一致。
+装完（或怀疑目录被动过）先跑一次 `tools/preset-healthcheck.mjs`。它**只读**，不改任何文件，回答三件事：装了哪些文件、发布包里有哪些文件、差在哪；`lib / view / usage / locale` 四个关键目录能不能打开、是不是空的；实装版本号与目标版本号是否一致。
 
 ```powershell
 # 用实装 package.json 的版本，从 registry 取包比对
