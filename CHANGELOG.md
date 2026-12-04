@@ -1,3 +1,16 @@
+## 3.20.12 — 2026-12-04
+### `chief` / `maid` 的残留文案清掉（只改文字，不改行为）
+
+3.0.0 起 `chief` 与 `maid` 两个预设已经不存在，真正决定谁能用的只有一条：`lib/chief/tools.js:237` 的 `LEADER_MANAGER_PRESETS`（六官）与 `:248` 的 `leaderManager()`。但三处拒绝文案还在说「只有主脑（chief）、秘书（maid）与六官能……」——调用方按这句话去找一个根本不存在的预设，找不到人就以为是自己配错了。
+
+改的四处都是活文案：`mps_set_info`（`lib/chief/tools.js:1759`）、`mps_set_preset`（`:2144`）、`mps_remove`（`:2365`）的中文拒绝理由，以及 `mps_set_preset` 工具描述里的 `the caller is not chief/maid`（`:2080`）。现在四句都只说六官，并列出六个 id；命令式的「谁能调」与代码里的闸门一一对应。
+
+顺带清掉注释里的同名残留：模块头（`:4`）、gating 说明（`:175`）、`mps_rename`（`:1873`），以及 `lib/chief/core.js` 里三处角色泛称与一处过期的 `mainBrainPresets` 默认值说明（实际默认只有 `wisteria`，见 `lib/chief/config.js:358`）。保留 `3.0.0`、`2.4.0` 的历史叙述——那是记录删掉了什么，不是现在的规则。
+
+`mps_whoami` 的尾部早就是 `(workspace leaders only)`（`lib/chief/tools.js:530`、`:629`），这次核过、未改。
+
+判据：`grep -n "chief and the maid\|chief and maid"` 命中 0；全量 118 文件 118 pass；`node --check` 通过。闸门、schema、回执字段一个都没动。
+
 ## 3.20.11 — 2026-12-04
 ### `DSH_HOME` 不合法时当场拒绝，不再安静地建一个 `undefined/` 目录
 
