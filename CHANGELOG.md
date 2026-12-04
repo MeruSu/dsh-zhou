@@ -1,3 +1,18 @@
+## 3.20.15 — 2026-12-05
+### 打断的量尺有了出口：`mps_info.lastIdleSettle`
+
+3.20.14 靠一条账本时间差定位了根因（移走与 `turn/end` 相隔 19 ms），但那个数是**算出来的**，不是宿主自己量的。`#noteIdleSettle` 从那时起每次真打断都会记下 `{ settledMs, lastTurnEndAgoMs }`，却只存在内存里，除了 `MPS_INTERRUPT_TRACE=1` 的一行 warn 没人读得到——而那个环境变量是宿主启动时读的，等于要重启才能看一次。
+
+现在 `mps_info` 多了 `lastIdleSettle`：`{ settledMs, lastTurnEndAgoMs, sampledAt }`。三条边界写死：
+
+- **可选**，不在 `required` 里；本进程还没打断过任何人时整个键不出现，不输出 `null` 或 `{}` 占位（`projectToSchema` 也把 `null` 当缺席，两道保险）。
+- `lastTurnEndAgoMs` 允许 `null`（采样时视野里没有 `turn/end`），写成 `oneOf: [{ type: "integer" }, { type: "null" }]`——数组式 `type` 会让整个预设注册失败，`test/chief/schema-array.test.mjs` 就是为这件事立的。
+- `sampledAt` 是宿主时钟的采样时刻，读的人能分清「刚量的」和「几小时前量的」。
+
+`interruptTurns` / `boundarySkips` / `rosterSavesSkipped` 的语义与位置没动，`MPS_INTERRUPT_TRACE` 的 warn 也留着：有了字段不必删日志，两者一个给工具、一个给运维。
+
+测试钉了三件：未采样时 `"lastIdleSettle" in value === false`；采样后三键齐全、`settledMs >= 0`、`lastTurnEndAgoMs` 的两种取值都能过输出校验；`required` 里永远没有它。反证也钉了三处：删条件展开 → 采样用例红；跳过 `oneOf` 校验 → 字符串 `"19"` 静默通过、用例红；删 schema 声明 → 字段被 `projectToSchema` 投影掉、用例红。
+
 ## 3.20.14 — 2026-12-05
 ### 插话在回合边界丢消息：交批在前，删源在后
 

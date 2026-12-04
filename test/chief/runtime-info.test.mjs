@@ -16,6 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { registerTools } from '../../lib/chief/tools.js';
+import { validateArgs } from '../../lib/chief/toolkit.js';
 import {
   WATCHED_TOOLS,
   describeRuntime,
@@ -267,10 +268,58 @@ test('the runtime_info output schema declares every field the body returns', asy
   registerTools(ctx, makeBus());
   const definition = runtimeTool(regs);
   const schemaFields = Object.keys(definition.output.schema.properties).sort();
-  assert.deepEqual(schemaFields, definition.output.schema.required.slice().sort());
+  // 3.20.15: lastIdleSettle is the one field that is deliberately optional,
+  // so properties equals required plus that single name — never minus more.
+  assert.deepEqual(
+    schemaFields.filter((name) => name !== 'lastIdleSettle'),
+    definition.output.schema.required.slice().sort(),
+  );
+  assert.ok(!definition.output.schema.required.includes('lastIdleSettle'),
+    'lastIdleSettle must stay optional: a Host that never interrupted has no number to report');
   const value = await definition.execute({}, execFor('chief'));
   for (const key of Object.keys(value)) {
     assert.ok(schemaFields.includes(key), `${key} is returned but not declared`);
   }
   assert.deepEqual(Object.keys(definition.output.schema.properties.has.properties).sort(), WATCHED_TOOLS.slice().sort());
+});
+
+test('3.20.15: a Host that never interrupted leaves lastIdleSettle out entirely', async () => {
+  const { ctx, regs } = makeCtx();
+  const bus = makeBus();
+  registerTools(ctx, bus);
+  const value = await runtimeTool(regs).execute({}, execFor('chief'));
+  assert.equal('lastIdleSettle' in value, false, 'the key must be absent, not {} or null');
+  assert.equal(JSON.stringify(value).includes('lastIdleSettle'), false,
+    'nothing in the payload may carry the name either');
+});
+
+test('3.20.15: a sampled Host reports three keys, and both nullable shapes validate', async () => {
+  const { ctx, regs } = makeCtx();
+  const bus = makeBus();
+  bus.lastIdleSettle = {
+    settledMs: 0,
+    lastTurnEndAgoMs: null,
+    sampledAt: '2026-12-04T16:14:00.000Z',
+  };
+  registerTools(ctx, bus);
+  const definition = runtimeTool(regs);
+  const nullSettled = await definition.execute({}, execFor('chief'));
+  assert.deepEqual(Object.keys(nullSettled.lastIdleSettle).sort(), ['lastTurnEndAgoMs', 'sampledAt', 'settledMs']);
+  assert.ok(nullSettled.lastIdleSettle.settledMs >= 0);
+  assert.equal(nullSettled.lastIdleSettle.lastTurnEndAgoMs, null);
+  assert.deepEqual(validateArgs(definition.output.schema, nullSettled), [],
+    'a null lastTurnEndAgoMs is legal');
+
+  bus.lastIdleSettle = { settledMs: 19, lastTurnEndAgoMs: 19, sampledAt: '2026-12-04T16:14:00.000Z' };
+  const numberSettled = await definition.execute({}, execFor('chief'));
+  assert.equal(numberSettled.lastIdleSettle.lastTurnEndAgoMs, 19);
+  assert.deepEqual(validateArgs(definition.output.schema, numberSettled), [],
+    'an integer lastTurnEndAgoMs is legal too');
+
+  // The pair above proves the field is reachable; this proves the oneOf node is
+  // actually checked rather than skipped (the 3.9.4 trap).
+  const broken = { ...numberSettled, lastIdleSettle: { ...numberSettled.lastIdleSettle, lastTurnEndAgoMs: '19' } };
+  const violations = validateArgs(definition.output.schema, broken);
+  assert.ok(violations.some((line) => line.includes('lastTurnEndAgoMs')),
+    'a string must be rejected by the oneOf node, not waved through');
 });
