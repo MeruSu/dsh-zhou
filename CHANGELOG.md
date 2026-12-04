@@ -13,6 +13,10 @@
 
 已知边界：装过 3.18.x 的 profile 里，旧包解出来的 `skills/` 目录会留在磁盘上直到重装；`dsh plugin add` 覆盖安装时 npm 会把它删掉，`pnpm add` 不会。升级后跑一次 `tools/preset-healthcheck.mjs`，看 `lib / view / usage / locale` 四个关键目录即可，`skills/` 已不在检查范围内。
 
+### 图标改成圆角
+
+`icon.png` 换成 256×256、圆角半径 52px、四角透明的版本（原图是方角，放进 macOS Dock / Windows 任务栏时会多出一圈底色）。
+
 验证：全量 112 个测试文件逐文件 0 失败（新增 `test/no-shipped-skills.test.mjs` 5 条，钉住 `files` 不含 `skills`、磁盘上没有 `skills/`、`docs/lead-init.md` 存在且不带 frontmatter、patch 里没有 `dsh-zhou/package.json` 的技能根且官方根仍在、发布门里有两道 `skills` 规则）；隔离 profile 装包起宿主，日志里没有任何 `dsh-zhou/skills` 行，官方技能根照常加载。
 
 ---
