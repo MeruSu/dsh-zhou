@@ -158,3 +158,42 @@ test('a caller with no roster row is told which row is missing', async () => {
   assert.ok(['E_WHOAMI_LOOKUP', 'E_WHOAMI_ROW_MISSING'].includes(value.code), value.code);
   assert.match(value.note, /s-nobody|花名册/u);
 });
+
+test('reading one row costs one listing and zero running questions, even at 163 rows (3.20.2)', async () => {
+  // Before 3.20.2 this call went through `listSessions`, which asked the Host
+  // "is it running" for every row before slicing the page: 326 questions plus a
+  // second listing when the reference was not a full id. A read-only tool must
+  // not pay that.
+  const state = { lists: 0, resolves: 0 };
+  const items = [];
+  for (let index = 0; index < 163; index += 1) {
+    items.push({ sessionId: `s-${index}`, title: `t${index}`, cwd: 'C:\\w', projections: { values: { agentPreset: 'dev' } } });
+  }
+  items.push({ sessionId: CHIEF, title: 'chief', cwd: 'C:\\c', projections: { values: { agentPreset: 'chief' } } });
+  const regs = [];
+  const ctx = {
+    tools: { register(definition) { regs.push({ name: definition.name, definition }); return () => {}; } },
+    sessionController: {
+      async list() { state.lists += 1; return { items }; },
+      async resolveAgent(id) { state.resolves += 1; return { agent: { id } }; },
+    },
+    get(name) {
+      if (name === 'sessions') return { get: () => ({ id: 'attached' }) };
+      if (name === 'workspaceRegistry') return { archivedSessionIds: [] };
+      return undefined;
+    },
+    on() {},
+    logger: { warn() {}, info() {} },
+  };
+  const core = createChiefCore({ ctx, config: { persistState: false, mainBrainId: CHIEF }, logger: ctx.logger, clock: () => 1_700_000_000_000, persist: false });
+  core.attach(ctx);
+  core.roster.upsert({ sessionId: CHIEF, title: 'chief', preset: 'chief', state: 'active', createdBy: '', description: '' });
+  registerTools(ctx, core);
+
+  const value = await regs.find((entry) => entry.name === 'mps_whoami').definition.execute({}, execFor(CHIEF, 'chief'));
+  assert.equal(value.ok, true);
+  assert.equal(value.sessionId, CHIEF);
+  assert.equal(state.lists, 1, 'one listing, no second resolveTarget pass');
+  assert.equal(state.resolves, 0, 'a read must not ask whether anyone is running');
+});
+

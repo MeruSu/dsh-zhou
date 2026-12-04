@@ -1,3 +1,17 @@
+## 3.20.2 — 2026-12-04
+### 把 0.5.0 的规矩套到全族：五处收口
+
+0.5.0 只治了 `mps_list`。审计把十六个工具逐个过了四列（宿主问询次数 / 峰值并发 / 超时与取消 / 陈旧值），查出来的同类问题按同一套标准收掉五处：
+
+- **`mps_find` 异步化**：`lib/chief/message-index.js` 的 `readFileSync` + `zstdDecompressSync` 移到 `fs.promises.readFile`，每本账本之间 `await` 一次 `setImmediate`（`stats.yields` 计数），单本内部仍同步解压；中途 `signal` 取消则 `stopReason: "aborted"`，不读下一本。最长阻塞从 20 s 的总预算 → 单本解压时长。
+- **写工具不问 running**：`listSessions({ skipBusy: true })`，`mps_whoami` / `mps_set_preset` / `mps_rename` / `mps_temp` / `mps_remove` 从 326 次问询降到 0（只剩列表本身）；`mps_whoami` 再去掉一次 `resolveTarget`，163 行口径 327 → 1。
+- **`mps_send` 不拉全表**：`#rosterMeta` 接受已知行，每条消息少一次列表（2 → 1）。
+- **单目标当场核对**：`mps_read` 的 `running` / `agentAvailable`、`mps_send` 的回执改走 `#targetRunning` 三态，拿不到答案时附 `runningStale` / `targetRunningStale`。列表类明确不跟（红线写进注释）。
+
+反证三条：`skipBusy` 关掉 → whoami 用例红；`await yieldNow()` 去掉 → find 用例红；回执改回读行快照 → send 用例红。
+
+**未做**：`mps_set_preset`/`mps_remove` 冷路径的双次全帧扫描（第二遍是写后自证，动账本写入面，单开一条先证明「只验尾帧」的覆盖度）。
+
 ## 3.20.1 — 2026-12-04
 ### 列表里的「忙」：一行一问、并发有上限、问不到就说问不到
 

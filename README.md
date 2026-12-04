@@ -403,6 +403,21 @@ if (!mem.bootSwept) { mem.bootSwept = true; void sweep(); }
 
 ---
 
+### 问宿主这件事，五个工具有了第二次收敛（3.20.2）
+
+0.5.0 治的是 `mps_list`。把同一套标准（一行只问一次、并发有上限、问不到就说问不到、不许长时间占住事件循环）套到全族之后，又收掉了五处：
+
+- **`mps_find` 不再占住事件循环**。原来整批账本在一个同步循环里 `readFileSync` + `zstdDecompressSync`（`lib/chief/message-index.js:186-235`），20 s 的总预算意味着最坏一次检索能把宿主主线程按住 20 s。现在读文件走 `fs.promises.readFile`（可带 `signal`），每本之间 `await` 一次 `setImmediate`，单本内部仍同步解压——最长阻塞从「20 秒」降到「单本解压时长」，中途被信号取消时 `stopReason: "aborted"`，不再读下一本。
+- **写工具不再问「在跑吗」**。`mps_whoami`、`mps_set_preset`、`mps_rename`、`mps_temp`、`mps_remove` 要的是一行名册，不是谁在跑；它们现在走 `listSessions({ skipBusy: true })`，行上的 `busy: false` 配 `busyStale: true` 表示「没人问过」，列表永不走这条。163 行实测：**326 次问询 → 1 次**（只剩那次列表本身）。`mps_whoami` 还去掉了二次 `resolveTarget`——先在同一份行里按 id 找，找不到才解析，于是 **326+1 → 1**。
+- **`mps_send` 不再为一行名册拉全表**。投递时目标行本来就在手里，`#rosterMeta` 直接用它；每条消息省一次列表，163 行口径 **2 次列表 → 1 次**。
+- **单目标工具报当场答案**。`mps_read` 的 `running`/`agentAvailable` 与 `mps_send` 非 dry-run 的回执改用 `#targetRunning` 的三态：拿到答案就报答案，拿不到就报行快照并附 `runningStale: true` / `targetRunningStale: true`。行上的 `running` 是名册快照，一轮结束后会被留旧——这正是「把快照当实时」的那个谎。
+
+**红线：列表类一律不跟。** `mps_list`、画树、任务视图是 O(n) 的地方，给它们加「当场问一次」就是把 P1 请回来；只有本来就只针对一个会话的工具才做当场核对。
+
+> 仍有一处没动：`mps_set_preset`/`mps_remove` 在冷路径上要扫两遍全帧（第二遍是「写后自证」）。省它是削弱验证，且动的是账本写入面，单独排一条再说。
+
+---
+
 ### 一条消息到对方手里要经过什么（3.9.3）
 
 `mps_send` 现在只有这些参数：`to`、`message`、`kind`、`just_ask`、`wait_seconds`、`on_timeout`、`max_hops`、`task_id`、`new_thread`、`closing`、`thread`、`reply_to`、`dry_run`。3.9.3 删掉了 `force`、`payload`、`attachments`、`write_scopes` 四个（扫过 412 次真实调用，一个都没用过）；老账本里带 `--- payload ---` 段的消息**仍能正常读**，只是新消息不能再带。`force` 那条内部 hop 预算放宽路径留着，但没有入口能传它。

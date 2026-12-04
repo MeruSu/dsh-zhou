@@ -31,7 +31,7 @@ const NOTICE = 'agent-message';
  * `whenIdle()` parks its resolver in `state.idleWaiters`; `settle()` releases
  * them, which is exactly what the kernel does when a turn ends.
  */
-function makeHost(config = {}) {
+function makeHost(config = {}, options = {}) {
   const state = { messages: [], cancels: [], resolveCalls: 0, idleWaiters: [], holdAllIdle: false, holdFirstIdle: false, handlers: new Map(), live: new Map() };
   const inbox = {
     nextTurn: [],
@@ -75,7 +75,9 @@ function makeHost(config = {}) {
   };
   const ctx = {
     sessionController: {
-      async list() { return { items: [{ sessionId: 's-target', cwd: 'C:/work', origin: 'user', running: agent.status === 'running' }] }; },
+      // 3.20.2: `claimRunning` makes the roster row lie about `running`, which is
+      // exactly the stale-snapshot case the receipt must not repeat.
+      async list() { return { items: [{ sessionId: 's-target', cwd: 'C:/work', origin: 'user', running: options.claimRunning === true ? true : agent.status === 'running' }] }; },
       async resolveAgent(id) {
         state.resolveCalls += 1;
         return id === 's-target' ? { agent } : null;
@@ -347,4 +349,15 @@ test('a Host that never answers refuses the send and never cancels the target', 
   assert.equal(state.messages.length, 0, 'nothing may be delivered on a guess');
   assert.deepEqual(inbox.nextTurn.map((entry) => entry.id), ['inbox-b-keep'], 'the inbox is untouched');
   assert.equal(inbox.nextStep.length, 0);
+});
+
+test('the receipt reports the live answer, not a stale roster snapshot (3.20.2)', async () => {
+  // A finished turn leaves `running: true` on the row until something refreshes
+  // it, so a caller reading only the row would be told a sleeping target is busy.
+  const { core, state } = makeHost({ sendWaitSeconds: 0 }, { claimRunning: true });
+  const receipt = await core.send({ to: 's-target', message: 'hello', sender: CALLER });
+  assert.equal(receipt.delivered, true);
+  assert.equal(receipt.targetRunning, false, 'the Agent said idle; the row said running');
+  assert.equal(receipt.targetRunningStale, undefined, 'no fallback was needed');
+  assert.equal(state.messages.length, 1);
 });
