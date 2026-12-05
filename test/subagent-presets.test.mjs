@@ -29,11 +29,11 @@ const ROSTER = ['begonia', 'hydrangea', 'mutabilis', 'orchid', 'prunus', 'temp',
 
 function blocks() {
   const parts = text.split('\n- insert:\n');
-  // Ten top-level inserts: seven preset blocks plus temp-archive, the bare
-  // client row and the usage host row. The bare row is named by the bare
+  // Eleven top-level inserts: seven preset blocks plus temp-archive, the bare
+  // client row, the usage host row and the speech host row. The bare row is named by the bare
   // package specifier, which is what lets dsh-client-modules attach client.js,
   // and its module is graph-host.js.
-  assert.equal(parts.length - 1, 10, 'the patch document has ten top-level inserts (seven presets plus three host rows)');
+  assert.equal(parts.length - 1, 11, 'the patch document has eleven top-level inserts (seven presets plus four host rows)');
   return parts.slice(1).map((chunk) => {
     const preset = (chunk.match(/^ {4}- id: preset-([\w-]+)/m) ?? [])[1];
     return { preset, chunk };

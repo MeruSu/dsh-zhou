@@ -50,7 +50,7 @@ const visible = (regs, preset) => regs
   .map((entry) => entry.name)
   .sort();
 
-const EVERYONE = ['mps_handover', 'mps_info', 'mps_keep', 'mps_list', 'mps_memo', 'mps_now', 'mps_send', 'mps_temp', 'mps_wait', 'mps_whoami'];
+const EVERYONE = ['mps_handover', 'mps_info', 'mps_keep', 'mps_list', 'mps_memo', 'mps_now', 'mps_send', 'mps_speak', 'mps_temp', 'mps_wait', 'mps_whoami'];
 const COORDINATION = [
   ...EVERYONE,
   'mps_find',
@@ -63,14 +63,14 @@ const COORDINATION = [
   'mps_task',
 ].sort();
 
-test('the six 六官 share the coordination surface: 18 tools, no expand', () => {
+test('the six 六官 share the coordination surface: 19 tools, no expand', () => {
   const regs = register();
   assert.deepEqual(visible(regs, 'wisteria'), COORDINATION);
   assert.deepEqual(visible(regs, 'prunus'), COORDINATION);
-  assert.equal(COORDINATION.length, 18);
+  assert.equal(COORDINATION.length, 19);
 });
 
-test('every worker preset sees exactly the nine always-on tools', () => {
+test('every worker preset sees exactly the eleven always-on tools', () => {
   const regs = register();
   for (const preset of ['standard', 'cordis', 'temp', 'scholar', 'modeling', 'unknown']) {
     assert.deepEqual(visible(regs, preset), EVERYONE, `${preset} must see only ${EVERYONE.join(', ')}`);
@@ -105,14 +105,16 @@ test('mps_expand is the one branch-only tool', () => {
   assert.equal(expand.when({}), false);
 });
 
-test('every gated tool states its audience; handover, keep, temp and wait are deliberately ungated', () => {
+test('every gated tool states its audience; handover, keep, temp, wait and speak are deliberately ungated', () => {
   const regs = register({ isBranchSession: () => false });
-  assert.equal(regs.length, 19);
+  assert.equal(regs.length, 20);
   for (const entry of regs) {
-    if (entry.name === 'mps_handover' || entry.name === 'mps_keep' || entry.name === 'mps_temp' || entry.name === 'mps_wait') {
+    if (entry.name === 'mps_handover' || entry.name === 'mps_keep' || entry.name === 'mps_temp' || entry.name === 'mps_wait' || entry.name === 'mps_speak') {
       // 1.7.0: handover is open to every preset. 3.1.0: so is keep — any Session
       // may need to say "do not clean me up". 3.9.1: so is wait — any Session may
       // need to watch another one instead of re-reading it turn after turn.
+// 3.21.0: so is speak — a Session that has something to say does not need
+// a privilege to say it.
       assert.equal(entry.when, undefined, `${entry.name} is ungated and visible to every preset`);
       continue;
     }

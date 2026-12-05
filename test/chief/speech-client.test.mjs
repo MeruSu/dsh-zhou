@@ -1,0 +1,153 @@
+/* 3.21.0 浏览器半边：打断判据与热度判据都是纯函数，用真 client.js 跑。
+
+   client.js 是单文件 __ModuleLoader__ 产物，所以这里照 message-body.test.mjs 的
+   办法：把沙箱里的 window/document 摆够，载入真文件，取 factory 返回的
+   module.exports.speech。这样测的是发布出去的那份代码，不是副本。
+
+   三组：优先级 / 打断（静音谷 cut、窗口到期 fade、同级不许抢）/ 热度（只认真人）。 */
+
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import vm from 'node:vm'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
+
+function loadClientHalf() {
+  const source = readFileSync(join(root, 'client.js'), 'utf8')
+  const document = {
+    createElement: () => ({ style: {}, classList: { add() {}, remove() {} }, appendChild() {}, setAttribute() {}, addEventListener() {} }),
+    head: { appendChild() {} },
+    body: { appendChild() {}, removeChild() {} },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener() {},
+    removeEventListener() {},
+  }
+  const window = {
+    document,
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() {},
+    localStorage: { getItem: () => null, setItem() {} },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    requestAnimationFrame: (fn) => setTimeout(fn, 0),
+  }
+  let captured
+  window.__ModuleLoader__ = { load: (entry) => { captured = entry } }
+  const sandbox = {
+    window,
+    document,
+    localStorage: window.localStorage,
+    MutationObserver: class { observe() {} disconnect() {} },
+    requestAnimationFrame: window.requestAnimationFrame,
+    cancelAnimationFrame() {},
+    setTimeout,
+    clearTimeout,
+    console: { log() {}, warn() {}, error() {}, info() {} },
+    URL,
+  }
+  sandbox.globalThis = sandbox
+  vm.runInNewContext(source, sandbox, { filename: 'client.js' })
+  assert.ok(captured, 'client.js must register itself with __ModuleLoader__')
+  const react = {
+    createElement: () => null,
+    Fragment: 'Fragment',
+    useEffect() {},
+    useState: (value) => [value, () => {}],
+    useMemo: (fn) => fn(),
+    useRef: (value) => ({ current: value }),
+    useCallback: (fn) => fn,
+    useSyncExternalStore: () => undefined,
+  }
+  return captured.factory((spec) => (spec === 'react' ? react : {}))
+}
+
+const client = loadClientHalf()
+const speech = client.speech
+assert.ok(speech, 'client.js must export the speech helpers')
+
+test('priority: an urgent call outranks a play button, which outranks auto reading', () => {
+  assert.ok(speech.priorityOf('urgent') < speech.priorityOf('button'))
+  assert.ok(speech.priorityOf('button') < speech.priorityOf('auto'))
+  assert.equal(speech.priorityOf('urgent'), 1)
+  assert.equal(speech.priorityOf('button'), 2.5)
+  assert.equal(speech.priorityOf('auto'), 3)
+  assert.equal(speech.priorityOf(undefined), 2, 'a plain mps_speak call is 2')
+})
+
+test('canInterrupt: only a smaller number — a more important clip — may cut', () => {
+  assert.equal(speech.canInterrupt(2.5, 2), true, 'an ordinary report cuts a play-button reading')
+  assert.equal(speech.canInterrupt(2, 2.5), false, 'a button reading cannot cut an ordinary report')
+  assert.equal(speech.canInterrupt(2, 2), false, 'the same priority never cuts itself')
+  assert.equal(speech.canInterrupt(2.5, 1), true, 'urgent cuts anything')
+  assert.equal(speech.canInterrupt(undefined, 1), false, 'nothing playing means nothing to cut')
+})
+
+/* 采样是 RMS 振幅；-45 dBFS 的底线对应 0.0056 左右。 */
+const QUIET = 0.001
+const LOUD = 0.5
+
+function plan(samples, { elapsedMs = 100, playingPriority = 2.5, incomingPriority = 2 } = {}) {
+  return speech.planInterrupt({
+    playingPriority,
+    incomingPriority,
+    samples,
+    elapsedMs,
+    windowMs: 2000,
+    silenceDb: -45,
+    consecutive: 3,
+  })
+}
+
+test('planInterrupt: three quiet samples in a row cut immediately', () => {
+  assert.equal(plan([LOUD, QUIET, QUIET, QUIET]), 'cut')
+  assert.equal(plan([QUIET, QUIET, QUIET], { elapsedMs: 0 }), 'cut', 'no need to wait out the window')
+})
+
+test('planInterrupt: two quiet samples are not a valley', () => {
+  assert.equal(plan([QUIET, QUIET, LOUD]), 'wait', 'only two in a row')
+  assert.equal(plan([QUIET, QUIET, 0.01]), 'wait', 'the third is above the floor')
+  assert.equal(plan([]), 'wait', 'no samples yet means no evidence of silence')
+})
+
+test('planInterrupt: the window running out fades, and an equal priority never gets cut', () => {
+  assert.equal(plan([LOUD, LOUD, LOUD], { elapsedMs: 2000 }), 'fade')
+  assert.equal(plan([LOUD, LOUD, LOUD], { elapsedMs: 1999 }), 'wait')
+  assert.equal(plan([QUIET, QUIET, QUIET], { playingPriority: 2, incomingPriority: 2 }), 'reject')
+  assert.equal(plan([LOUD], { elapsedMs: 3000, playingPriority: 2, incomingPriority: 2 }), 'reject')
+})
+
+test('pickShortReport: strips code fences and links, keeps the first sentence, caps the length', () => {
+  assert.equal(speech.pickShortReport('先说结论：三件事都做完了。后面还有细节。', 60), '先说结论：三件事都做完了。')
+  assert.equal(speech.pickShortReport('\`\`\`js\nconst a = 1\n\`\`\`\n正文一句。', 60), '正文一句。')
+  const long = speech.pickShortReport('一'.repeat(200), 40)
+  assert.ok(Array.from(long).length <= 41, 'capped, with room for the ellipsis')
+  assert.match(long, /…$/)
+  assert.equal(speech.pickShortReport('', 40), '')
+})
+
+test('3.21.0: the play button and auto reading ask the Host, not the snapshot', () => {
+  // The snapshot's node shape is the Host's business: it carries `data`, so the
+  // old readers (`node.blocks`, `node.author`) were always empty. Text and the
+  // hot verdict now come from the Session ledger over these two routes.
+  const source = readFileSync(join(root, 'client.js'), 'utf8')
+  assert.match(source, /speechTextFor = async \(sessionId, messageId\)/)
+  assert.match(source, /['`]message\?session=\$\{encodeURIComponent\(sessionId\)\}/)
+  assert.match(source, /hot\?session=\$\{encodeURIComponent\(sessionId\)\}/)
+  assert.doesNotMatch(source, /node\.blocks/)
+  assert.doesNotMatch(source, /node\.author/)
+})
+test('3.21.0: the preemption request is actually wired into the sampler', () => {
+  // The pure functions above can all pass while nothing calls them — that is
+  // exactly the bug this test exists for. These three call sites are the whole
+  // chain: enqueue registers the request, the sampler asks once per frame, and
+  // the window timer forces a verdict when the audio never goes quiet.
+  const source = readFileSync(join(root, 'client.js'), 'utf8')
+  assert.match(source, /setTimeout\(\(\) => speechWatchPreemption\(true\)/)
+  assert.match(source, /speechWatchPreemption\(false\)\s*\n\s*speech\.raf = requestAnimationFrame\(tick\)/)
+  assert.match(source, /speechPreempt\(action\)/)
+  assert.match(source, /speech\.preempt = \{/)
+})

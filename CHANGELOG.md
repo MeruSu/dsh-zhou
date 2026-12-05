@@ -1,3 +1,27 @@
+## 3.21.0 — 2026-12-06
+### 语音：`mps_speak` + 每条回答的播放键 + 热会话自动朗读
+
+三条入口，**两份状态，不是一套队列**：`mps_speak` 排进宿主内存里的邮箱（`lib/chief/speech-runtime.js`，浏览器每 700 ms 用 `GET /meru-speak/pending` 取一条，播完用 `POST /meru-speak/report` 回报，`mps_speak(wait:true)` 等这条回执，最多 120 秒）；播放键与自动朗读直接进浏览器自己的队列，按优先级插队，上限 `queueLimit`（默认 3），满了先丢最早的一条自动朗读，**手点的播放键永远不会被丢**——没有自动朗读可丢时队列允许暂时超出，不拒收；没人取的句子超过 `autoExpireSeconds`（默认 90 秒）在出队时作废。
+
+- **`mps_speak(text, urgent?, wait?, voice?)`**：无门控，任何会话都能调。300 按**码点**算，超了 `E_SPEAK_TOO_LONG` 并报真实数字，**从不截断**。`urgent` 把优先级提到 1（压过播放键与自动朗读）。
+- **播放键**：挂在 `conversation.chat.assistant-actions`（该槽位只给 `messageId`），点一次读全文，优先级 2.5。**正文由宿主按 id 从会话账本里取**（`GET /meru-speak/message`），不从浏览器快照里翻——快照节点只保证 `{key,kind,id,target,data}`，正文位置是内部形状，改版就会空。
+- **自动朗读**：只对「最近 `hotCount`（默认 7）条 `user/message` 里有真人、且最新真人消息在 `hotMinutes`（默认 30）分钟内」的会话。判据同样由宿主读账本给出（`GET /meru-speak/hot`）：真人 = `data.source.kind === "user"`，另一个 agent（`agent-message`）、时钟、任务卡投递都不算。静音开关（`…` 菜单一行）写进 `mutedSessions`，只关自动朗读。
+- **新增 `lib/chief/transcript.js`**：`readSessionMessages(home, sessionId)`（逐 zstd 帧解、坏帧坏行跳过、默认 400 帧 / 64 MB 封顶）、`assistantTextById`、`hotnessOf`、`humanSpoke`——上面两条宿主路由都建在它上面，测试可以直接喂手工账本。
+- **打断不硬切**：同一优先级不许抢（`<` 而非 `<=`）；2 秒窗口内最近 3 个采样（RMS）全低于 `-45 dBFS` 才 `cut`，窗口到期则 200 ms `fade` 兜底。分析器**每个片段重建**（旧的先 `disconnect()`）——绑死在第一个 `<audio>` 上会让第二个片段起采不到声音，首个静音窗口就误判 `cut`。插队是真的接了线：`speechEnqueue` 发现当前在播的东西优先级更低时挂一个 `preempt` 请求，采样循环每帧问一次 `planInterrupt`，窗口到期由定时器强制判一次——不是 `urgent` 排在队尾后面等。
+- **`speech.json`**：`<DSH_HOME>/dsh-zhou/speech.json`，首跑写默认；单键坏值回退并 warn 一次，整文件坏掉回 `E_SPEAK_CONFIG`；密钥只在这里，回执与 `GET /meru-speak/config` 都不回它（只回 `hasKey`）。`lib/chief/backup-exclusions.js` 的清单把它排除出 R2 备份，路径直接 import `speech.js` 的 `SPEECH_CONFIG_RELATIVE`，不在两处各写一遍。
+
+测试：`test/chief/speech.test.mjs`（12 条，配置/码点/provider/缓存/备份排除清单）、`test/chief/speech-runtime.test.mjs`（10 条，邮箱上限、等待、静音持久化）、`test/chief/transcript.test.mjs`（10 条，逐帧解账本、取正文、真人判定）、`test/chief/speech-client.test.mjs`（8 条，用 vm 载入真 `client.js` 的纯函数，并钉住「播放键与自动朗读问宿主」与打断接线）、`test/chief/speech-host.test.mjs`（8 条，七条路由：`config`/`synthesize`/`pending`/`report`/`mute`/`message`/`hot`）。
+
+三条反证先红后绿（改完都还原并核 sha256）：
+
+| 反证 | 改法 | 结果 |
+|---|---|---|
+| 同级不抢 | `incomingPriority < playingPriority` → `<=` | `speech-client` 2 条红 |
+| 只在静音谷切 | `planInterrupt` 直接 `return 'cut'` | 2 条红（`wait`/`fade` 都不再出现） |
+| 只认真人 | `humanSpoke(kind)` 恒返回 `false` | `transcript` 4 条红 |
+| 正文只取 text | 把 `reasoning` 块也拼进正文 | `transcript` 3 条红 |
+
+浏览器半边直接写在 `client.js` 里，没有引打包器：这个包的浏览器侧本来就是单文件 `__ModuleLoader__` 产物，为一个播放器引构建链是拿一个大决策换六百行。等以后真需要构建再说。
 ## 3.20.15 — 2026-12-05
 ### 打断的量尺有了出口：`mps_info.lastIdleSettle`
 

@@ -115,8 +115,8 @@ function toolNamed(regs, name) {
 }
 
 /**
- * The 19 `mps_*` tools, alphabetically (2.2.0 merged `mps_report` into `mps_send`;
- * the memo tool joined in 2.9.0; 3.1.0 added `mps_keep`; 3.9.1 added `mps_wait`).
+ * The 20 `mps_*` tools, alphabetically (2.2.0 merged `mps_report` into `mps_send`;
+ * the memo tool joined in 2.9.0; 3.1.0 added `mps_keep`; 3.9.1 added `mps_wait`; 3.21.0 added `mps_speak`).
  *
  * ADDING A TOOL MEANS CHANGING THE COUNTS BELOW. The numbers are the point of
  * these tests: 17 declared tools, 16 for a coordination preset (branch-only
@@ -148,6 +148,7 @@ const MPS_TOOLS = [
   'mps_send',
   'mps_set_info',
   'mps_set_preset',
+  'mps_speak',
   'mps_task',
   'mps_temp',
   'mps_wait',
@@ -158,31 +159,31 @@ const MPS_TOOLS = [
 const COORDINATION_TOOLS = MPS_TOOLS.filter((name) => name !== 'mps_expand');
 
 /** What every preset sees, 六官 included. 1.7.0: handover; 2.9.0: memo; 3.1.0: keep. */
-const EVERYONE_TOOLS = ['mps_handover', 'mps_info', 'mps_keep', 'mps_list', 'mps_memo', 'mps_now', 'mps_send', 'mps_temp', 'mps_wait', 'mps_whoami'];
+const EVERYONE_TOOLS = ['mps_handover', 'mps_info', 'mps_keep', 'mps_list', 'mps_memo', 'mps_now', 'mps_send', 'mps_speak', 'mps_temp', 'mps_wait', 'mps_whoami'];
 
 /** The coordination pair: 六官 only since 3.0.0. */
 const REPLY_TOOLS = ['mps_task'];
 
 const sort = (names) => [...names].sort();
 
-test('the mps_* surface is exactly the 19 declared tools, and no chief_* survives', () => {
+test('the mps_* surface is exactly the 20 declared tools, and no chief_* survives', () => {
   const { bus } = makeBus();
   const { ctx, regs } = makeCtx();
   registerTools(ctx, bus);
   const registered = regs.map((entry) => entry.name);
   const unique = new Set(registered);
   assert.equal(unique.size, registered.length, `every tool name is registered once: ${sort([...unique]).join(', ')}`);
-  assert.equal(unique.size, 19, `exactly 19 tools expected, got ${unique.size}: ${sort([...unique]).join(', ')}`);
+  assert.equal(unique.size, 20, `exactly 20 tools expected, got ${unique.size}: ${sort([...unique]).join(', ')}`);
   for (const name of MPS_TOOLS) assert.ok(unique.has(name), `${name} must be registered`);
   assert.deepEqual(registered.filter((name) => name.startsWith('chief_')), [], 'no chief_* tool may be registered');
 });
 
-test('a 六官 head preset sees every coordination tool — 18 in total, expand excluded', () => {
+test('a 六官 head preset sees every coordination tool — 19 in total, expand excluded', () => {
   const { bus } = makeBus();
   const { ctx, regs } = makeCtx();
   registerTools(ctx, bus);
   const visible = visibleNames(regs, 'wisteria');
-  assert.equal(visible.length, 18, `a coordinator must see exactly 18 tools, got ${visible.length}`);
+  assert.equal(visible.length, 19, `a coordinator must see exactly 18 tools, got ${visible.length}`);
   assert.deepEqual(visible, sort(COORDINATION_TOOLS));
 });
 
@@ -224,7 +225,7 @@ test('every other preset sees only the always-on eight, busy or idle', () => {
   }
 });
 
-test("lib/chief has no name: 'bus_ residue and exactly nineteen name: 'mps_ tools", () => {
+test("lib/chief has no name: 'bus_ residue and exactly twenty name: 'mps_ tools", () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const source = fs.readFileSync(path.join(here, '..', 'lib', 'chief', 'tools.js'), 'utf8');
   const busCount = (source.match(/name: 'bus_/g) || []).length;
@@ -232,7 +233,7 @@ test("lib/chief has no name: 'bus_ residue and exactly nineteen name: 'mps_ tool
   const chiefCount = (source.match(/name: 'chief_/g) || []).length;
   assert.equal(busCount, 0, "no `name: 'bus_` tool residue expected");
   assert.equal(chiefCount, 0, "no `name: 'chief_` tool may remain");
-  assert.equal(mpsCount, 19, 'exactly nineteen `name: \'mps_` tools expected');
+  assert.equal(mpsCount, 20, 'exactly twenty `name: \'mps_` tools expected');
 });
 
 test("no model-facing text still names a `bus_` tool", () => {

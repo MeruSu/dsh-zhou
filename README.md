@@ -624,6 +624,62 @@ node tools/preset-healthcheck.mjs --json
 
 ---
 
+## 十三、语音（3.21.0）
+
+语音有三条路进来：`mps_speak`（工具，任何会话都能调）、每条回答下方的播放键（点一次读全文）、自动朗读（只对「热」的会话）。
+
+它们**不是一套队列，是两份状态**，分开是要紧的：
+
+- **宿主邮箱**（`lib/chief/speech-runtime.js`）：只放 `mps_speak` 排进来的句子。浏览器每 700 ms 用 `GET /meru-speak/pending` 取一条，播完用 `POST /meru-speak/report` 回报「读完了 / 被打断 / 失败」。`mps_speak(wait:true)` 等的就是这份回执。
+- **浏览器队列**（`client.js`）：播放键和自动朗读直接进这里，按优先级插队。上限是 `queueLimit`（默认 3），满了先丢最早的一条自动朗读；一条自动朗读都找不到就不丢——队列可能暂时超过上限，因为手点的播放键永远不丢也不拒。没人取的句子超过 `autoExpireSeconds`（默认 90 秒）在出队时作废。
+
+一句话：宿主那边是「谁让我说」，浏览器这边是「这个页面上还要说什么」。
+
+### 配置在 `speech.json`，不在 `cordis.patch.yml`
+
+`<DSH_HOME>/dsh-zhou/speech.json`。第一次用到时按默认值写出来，之后手改它就生效——**宿主一侧不需要重启**，因为每次朗读前都重读一次。浏览器那一侧只认自己启动时取到的那份：`autoPlay`/`hotCount`/`hotMinutes`/`interrupt*`/`queueLimit`/`autoExpireSeconds`/`maxChars` 改完要重开语音开关或刷新页面（`mps_speak`、播放键、邮箱这些宿主侧行为不受影响）。坏值不会让宿主起不来：单个键回退默认并 warn 一次，整个文件坏掉则回退成默认配置，并用 `E_SPEAK_CONFIG` 明确拒绝这次朗读（不是静默用默认值读）。
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `enabled` | `false` | 总开关；关着时 `mps_speak` 回 `E_SPEAK_DISABLED` |
+| `apiKey` | `""` | 只在这里；日志、回执、`GET /meru-speak/config` 都不回它（后者只回 `hasKey`） |
+| `voice` / `format` | `冰糖` / `mp3` | 单次调用可用 `voice` 覆盖 |
+| `autoPlay` | `true` | 自动朗读（仍需会话是热的、且没被静音） |
+| `hotCount` / `hotMinutes` | `7` / `30` | 热度的两个条件 |
+| `mutedSessions` | `[]` | `…` 菜单里的静音开关写这里 |
+| `maxChars` | `300` | 上限就是 300 码点，不截断（见下） |
+| `queueLimit` | `3` | 队列满时先丢最早的一条自动朗读；没有可丢的允许暂时超出（手点的不丢也不拒） |
+| `interruptWindowMs` / `interruptSilenceDb` / `fallbackFadeMs` | `2000` / `-45` / `200` | 打断的判据（见下） |
+| `provider` / `baseURL` / `model` | `xiaomi` / `https://api.xiaomimimo.com/v1` / `mimo-v2.5-tts` | 只有 `xiaomi` 一种，别的值回退默认 |
+| `waitSeconds` | `120` | `mps_speak(wait:true)` 最多等多久回执 |
+| `autoExpireSeconds` | `90` | 浏览器队列里一条没人取的句子多久作废 |
+
+`speech.json` 里有密钥，所以**不进 R2 备份**。清单在 `lib/chief/backup-exclusions.js`（`BACKUP_EXCLUSIONS` 与 `isBackupExcluded(home, absPath)`），路径从 `lib/chief/speech.js` 的 `SPEECH_CONFIG_RELATIVE` 取，不另写一份。这份清单供 R2 备份工具读取——那个工具不在本仓库，本仓库内也没有任何代码会复制 `speech.json`。
+
+### 上限按码点，不截断
+
+300（或 `maxChars` 设得更小）是**码点数**，不是 UTF-16 长度：`𠮷` 算一个字，`'𠮷'.repeat(300)` 的 `.length` 是 600 但合法。超了就 `E_SPEAK_TOO_LONG` 并报出真实数字——工具从不替你切一半去读，因为读到一半的句子比没读更糟。
+
+### 打断不硬切
+
+高优先级的朗读要抢麦之前，先看两件事：
+
+- **同一优先级不许抢**（`canInterrupt` 用 `<` 不是 `<=`），所以两条自动朗读不会互相掐。
+- **只在静音谷里切**：2 秒窗口内取最近 3 个采样，全部低于 `-45 dBFS` 才 `cut`；窗口到期还没等到谷，就 `fade`（`fallbackFadeMs` 毫秒淡出）后接上。**绝不在一句话中间硬切**——那是能听出来的。
+
+优先级：`urgent=1`（`mps_speak(urgent:true)`）< 普通朗读 `2` < 播放键 `2.5` < 自动朗读 `3`。数字越小越重要。
+
+### 哪些会话会被自动朗读
+
+只认**真人**：最近 `hotCount` 条 `user/message` 里有人发的、且最新一条真人消息在 `hotMinutes` 之内。这个判据由**宿主读账本**给出（`GET /meru-speak/hot`，实现见 `lib/chief/transcript.js`）：真人 = 那条 `user/message` 的 `data.source.kind === "user"`；另一个 agent（`agent-message`）、时钟、任务卡投递都不算人来过——否则两条会话互发就会互相朗读，像个坏掉的回声。静音开关只关自动朗读，手动点播放键照样能读。
+
+### 已知边界
+
+- 浏览器单方面决定的「正在播」和宿主队列是两份状态：队列里的是「该读什么」，谁在响是浏览器的事。回执只在一句读完之后才回来。
+- 队列在内存里，宿主重启就清空；`queueLimit` 之外的排队项不会落盘，也不需要落盘。
+- 语音只读**文本**：代码块、链接、Markdown 标记会被 `pickShortReport` 去掉，只留第一句。要给完整内容，自己把正文塞进 `mps_speak`。
+
+---
 ## 附录：仓库与远端
 
 - 远端 `https://github.com/MeruSu/dsh-zhou.git`（私有）。本地 `master` 跟踪 `origin/main`。

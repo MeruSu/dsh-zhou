@@ -1045,6 +1045,13 @@
         sweepMinutes: 10
         logRetentionDays: 7
 
+# 3.21.0 语音：/meru-speak/config|synthesize|pending|report|mute 五条路由。
+# 密钥只从 <DSH_HOME>/dsh-zhou/speech.json 读，路由只回 hasKey，不回 key 本身。
+# 这个 row 只做 Host 侧（取音频、记静音）；播放器与队列在浏览器半边 client.js 里。
+- insert:
+    - id: speak-host
+      name: dsh-zhou/speak-host
+
 # 1.0.36 关系图：这条 row 故意 inert（client-host.js 的 apply 是空的），唯一作用是
 # 关系图只有这一条 row，两件事一起干：
 #   1) 用「裸包名」挂这个包——dsh-client-modules 的 resolveMeta 只认裸包名 row，预设那几条

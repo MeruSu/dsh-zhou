@@ -1,0 +1,240 @@
+/**
+ * `/meru-speak/*` — the seven routes the browser half needs.
+ *
+ * The Host owns the key, the network and the transcript; the browser owns the
+ * queue, the priorities and the interrupt protocol. That split is why these
+ * routes are so thin: each one either reports the configuration (never the key),
+ * hands over the next queued sentence, answers a question about one Session's
+ * ledger (`message`, `hot`), or takes a report on how one clip ended.
+ *
+ * `GET /meru-speak/pending` is a *mailbox* read, not a queue read: the browser
+ * asks "anything for me?" on its own timer, and the item is removed from the
+ * Host the moment it is handed over. A lost answer therefore loses that one
+ * sentence instead of replaying it an hour later.
+ *
+ * @module dsh-zhou/speak-host
+ */
+
+import { sharedSpeechRuntime } from './lib/chief/speech-runtime.js';
+import { readSessionMessages, assistantTextById, hotnessOf } from './lib/chief/transcript.js';
+
+// `sharedSpeechRuntime` is the module-level singleton, so the same runtime that
+// `mps_speak` enqueues into is the one these routes drain. Importing it here is
+// what makes the two halves one process instead of two memories.
+function runtimeOf() {
+  const home = process.env.DSH_HOME ?? process.cwd();
+  return sharedSpeechRuntime({
+    home: () => home,
+    warn: (line) => console.warn(line),
+    fetchImpl: globalThis.fetch,
+  });
+}
+
+/** Largest request body the two write routes accept. */
+const BODY_LIMIT = 16 * 1024;
+
+/** The home the ledger lives under, or `''` when it is unknown. */
+function homeOf() {
+  const home = process.env.DSH_HOME;
+  return typeof home === 'string' && home !== '' ? home : '';
+}
+
+function queryOf(req) {
+  try {
+    return new URL(req.url ?? '/', 'http://localhost').searchParams;
+  } catch {
+    return new URLSearchParams();
+  }
+}
+
+function json(res, status, value) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(value));
+}
+
+function empty(res, status) {
+  res.writeHead(status, { 'cache-control': 'no-store' });
+  res.end();
+}
+
+/** Read a small JSON body; `null` means "not JSON", never an exception. */
+function readJson(req, limit = BODY_LIMIT) {
+  return new Promise((done) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        done(null);
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      try {
+        done(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      } catch {
+        done(null);
+      }
+    });
+    req.on('error', () => done(null));
+  });
+}
+
+export function apply(ctx) {
+  // `message`: one assistant message's text, read from the Session's ledger.
+  // The play button gets a `messageId` and nothing else, and the Chat snapshot's
+  // node shape is not a contract we get to rely on — the ledger is.
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: '/meru-speak/message',
+    handler: async (req, res) => {
+      try {
+        const query = queryOf(req);
+        const sessionId = query.get('session') ?? '';
+        const messageId = query.get('message') ?? '';
+        if (sessionId === '' || messageId === '') {
+          json(res, 400, { ok: false, code: 'E_SPEAK_ARGS', text: '', message: 'session and message are required' });
+          return;
+        }
+        const home = homeOf();
+        if (home === '') {
+          json(res, 200, { ok: false, code: 'E_SPEAK_CONFIG', text: '', message: 'DSH_HOME is unknown' });
+          return;
+        }
+        const read = readSessionMessages(home, sessionId);
+        if (read.ok !== true) {
+          json(res, 200, { ok: false, code: read.code ?? 'E_TRANSCRIPT_NO_LEDGER', text: '' });
+          return;
+        }
+        json(res, 200, { ok: true, text: assistantTextById(read.messages, messageId) });
+      } catch (error) {
+        json(res, 200, { ok: false, code: 'E_SPEAK_MESSAGE', text: '', message: String(error?.message ?? error) });
+      }
+    },
+  }), 'speak-host: message')
+
+  // `hot`: is this Session worth speaking unasked? Counted from the ledger, where
+  // a human message is the one whose `source.kind` is `user`.
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: '/meru-speak/hot',
+    handler: async (req, res) => {
+      try {
+        const query = queryOf(req);
+        const sessionId = query.get('session') ?? '';
+        if (sessionId === '') {
+          json(res, 400, { ok: false, code: 'E_SPEAK_ARGS', hot: false, message: 'session is required' });
+          return;
+        }
+        const home = homeOf();
+        if (home === '') {
+          json(res, 200, { ok: false, code: 'E_SPEAK_CONFIG', hot: false, message: 'DSH_HOME is unknown' });
+          return;
+        }
+        const count = Number(query.get('hotCount'));
+        const minutes = Number(query.get('hotMinutes'));
+        const read = readSessionMessages(home, sessionId);
+        if (read.ok !== true) {
+          json(res, 200, { ok: false, code: read.code ?? 'E_TRANSCRIPT_NO_LEDGER', hot: false });
+          return;
+        }
+        const verdict = hotnessOf(read.messages, {
+          hotCount: Number.isFinite(count) && count >= 1 ? count : 7,
+          hotMinutes: Number.isFinite(minutes) && minutes >= 1 ? minutes : 30,
+        });
+        json(res, 200, { ok: true, ...verdict });
+      } catch (error) {
+        json(res, 200, { ok: false, code: 'E_SPEAK_HOT', hot: false, message: String(error?.message ?? error) });
+      }
+    },
+  }), 'speak-host: hot')
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: '/meru-speak/config',
+    handler: async (_req, res) => {
+      try { json(res, 200, { ok: true, ...runtimeOf().publicConfig() }) }
+      catch (error) { json(res, 200, { ok: false, error: String(error?.message ?? error) }) }
+    },
+  }), 'speak-host: config')
+
+  // Two callers meet here: the play button sends the sentence it already has, and
+  // `mps_speak` never comes through this route at all — it queues on the Host side
+  // and the browser picks the item up from /pending.
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: '/meru-speak/synthesize',
+    handler: async (req, res) => {
+      const body = await readJson(req);
+      if (body === null || typeof body.text !== 'string' || body.text.trim() === '') {
+        json(res, 400, { ok: false, code: 'E_SPEAK_TEXT', message: 'text is required' });
+        return;
+      }
+      try {
+        const audio = await runtimeOf().speak(body.text, body.voice);
+        if (audio.ok !== true) {
+          // The reason is a code plus a short message; neither can contain the key.
+          json(res, 200, { ok: false, code: audio.code, reason: audio.reason ?? '' });
+          return;
+        }
+        res.writeHead(200, {
+          'content-type': audio.contentType,
+          'content-length': String(audio.bytes.length),
+          'cache-control': 'no-store',
+          'x-speak-cached': audio.cached === true ? '1' : '0',
+        });
+        res.end(audio.bytes);
+      } catch (error) {
+        json(res, 200, { ok: false, code: 'E_SPEAK_INTERNAL', reason: String(error?.message ?? error) });
+      }
+    },
+  }), 'speak-host: synthesize')
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: '/meru-speak/pending',
+    handler: async (_req, res) => {
+      const item = runtimeOf().takeNext();
+      // 204 rather than 200-with-null: the browser polls this on a timer, and a
+      // 204 is the cheapest "nothing to do" answer there is.
+      if (item === null) { empty(res, 204); return }
+      json(res, 200, { ok: true, item });
+    },
+  }), 'speak-host: pending')
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: '/meru-speak/report',
+    handler: async (req, res) => {
+      const body = await readJson(req);
+      if (body === null) { json(res, 400, { ok: false, code: 'E_SPEAK_BAD_REPORT' }); return }
+      const outcome = runtimeOf().report({
+        id: body.id,
+        status: body.status,
+        playedMs: body.playedMs,
+        reason: body.reason,
+      });
+      // An unknown id is not a bad request: a page reload legitimately forgets
+      // what it was playing, and the runtime already treats it as "ignored".
+      json(res, 200, outcome);
+    },
+  }), 'speak-host: report')
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: '/meru-speak/mute',
+    handler: async (req, res) => {
+      const body = await readJson(req);
+      if (body === null || typeof body.sessionId !== 'string' || body.sessionId === '') {
+        json(res, 400, { ok: false, code: 'E_SPEAK_BAD_SESSION' });
+        return;
+      }
+      const outcome = runtimeOf().setMuted(body.sessionId, body.muted === true);
+      json(res, outcome.ok === true ? 200 : 500, outcome);
+    },
+  }), 'speak-host: mute')
+}
+
+export const inject = ['webServer'];
