@@ -154,6 +154,7 @@ test('3.21.11: fish.audio gets /v1/tts, a model header, and the raw audio back',
     baseURL: 'https://api.fish.audio',
     model: 's3-pro-free',
     apiKey: 'secret-key',
+    fish: { apiKey: 'secret-key', baseURL: 'https://api.fish.audio', model: 's3-pro-free', proxy: '' },
   }
   const result = await speech.synthesize({ config, text: '你好', voice: '蒋介石', fetchImpl })
 
@@ -178,6 +179,55 @@ test('3.21.11: a voice name maps to a fish model id, an id passes through untouc
   assert.equal(speech.isFishProvider('xiaomi'), false)
 })
 
+test('3.21.13: a fish voice routes one sentence to fish while the default stays xiaomi', async () => {
+  const seen = []
+  const fetchImpl = async (url, init) => {
+    seen.push({ url, init })
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: (name) => (name === 'content-type' ? 'audio/mpeg' : null) },
+      arrayBuffer: async () => new Uint8Array([0x49, 0x44, 0x33]).buffer,
+    }
+  }
+  const config = {
+    ...speech.SPEECH_DEFAULTS,
+    apiKey: 'xiaomi-key',
+    fish: { apiKey: 'fish-key', baseURL: 'https://api.fish.audio', model: 's3-pro-free', proxy: '' },
+  }
+  const result = await speech.synthesize({ config, text: '你好', voice: '蒋介石', fetchImpl })
+  assert.equal(result.ok, true)
+  assert.equal(seen[0].url, 'https://api.fish.audio/v1/tts')
+  assert.equal(seen[0].init.headers.authorization, 'Bearer fish-key')
+  assert.equal(JSON.parse(seen[0].init.body).reference_id, speech.SPEECH_FISH_VOICES['蒋介石'])
+
+  assert.equal(speech.isFishVoice('蒋介石'), true)
+  assert.equal(speech.isFishVoice('15a75b1a08be46f4a1f64b25bf54dd68'), true)
+  assert.equal(speech.isFishVoice('冰糖'), false)
+  assert.equal(speech.isFishVoice(''), false)
+  const route = speech.speechRoute(config, '冰糖')
+  assert.equal(route.provider, 'xiaomi')
+  assert.equal(route.apiKey, 'xiaomi-key')
+  assert.equal(speech.speechRoute(config, '蒋介石').provider, 'fish')
+})
+
+test('3.21.13: the fish block is normalized on its own, key included, bad shapes warned', () => {
+  const good = speech.normalizeSpeechConfig({
+    fish: { apiKey: 'fk', baseURL: 'https://api.fish.audio', model: 's3-pro-free', proxy: 'http://127.0.0.1:65532' },
+  })
+  assert.equal(good.config.provider, 'xiaomi')
+  assert.equal(good.config.fish.apiKey, 'fk')
+  assert.equal(good.config.fish.proxy, 'http://127.0.0.1:65532')
+  assert.deepEqual(good.problems, [])
+
+  const bad = speech.normalizeSpeechConfig({ fish: { apiKey: 7 } })
+  assert.equal(bad.config.fish.apiKey, '')
+  assert.equal(bad.problems[0].key, 'fish.apiKey')
+
+  const wrong = speech.normalizeSpeechConfig({ fish: [] })
+  assert.equal(wrong.problems[0].key, 'fish')
+})
+
 test('3.21.11: fish has no SSE path, and its failures still come back as codes', async () => {
   const stream = await speech.synthesizeStream({
     config: { ...speech.SPEECH_DEFAULTS, provider: 'fish', apiKey: 'k' },
@@ -187,6 +237,15 @@ test('3.21.11: fish has no SSE path, and its failures still come back as codes',
   })
   assert.equal(stream.ok, false)
   assert.equal(stream.code, 'E_SPEAK_STREAM_UNSUPPORTED')
+
+  /* The same rejection must come from the voice alone, on a xiaomi default. */
+  const byVoice = await speech.synthesizeStream({
+    config: { ...speech.SPEECH_DEFAULTS, apiKey: 'k' },
+    text: 'hi',
+    voice: '蒋介石',
+    onChunk: () => {},
+  })
+  assert.equal(byVoice.code, 'E_SPEAK_STREAM_UNSUPPORTED')
 
   const config = { ...speech.SPEECH_DEFAULTS, provider: 'fish', apiKey: 'k' }
   const http = await speech.synthesize({

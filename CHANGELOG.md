@@ -1,3 +1,16 @@
+## 3.21.13 — 2026-12-06
+### 默认不动，点名才换：fish 声线按句子路由
+
+用户提醒过两次：默认音色是冰糖，不是蒋介石。3.21.12 把 `provider` 整个改成 fish，等于连默认一起换了 —— 这一版把方向倒过来：
+
+- `speech.json` 的 `provider` / `voice` 回到 `xiaomi` / `冰糖`，播放键与自动朗读走的完全是原来的路。
+- 新增 `fish` 配置块：`{ apiKey, baseURL, model, proxy }`，fish 的密钥、端点、模型、代理都只活在这一块里。
+- `synthesize()` 先看**这一句的 voice**：`SPEECH_FISH_VOICES` 里的名字（`蒋介石`、`蒋介石_我不明白`）或 32 位十六进制模型 id → 这一句走 fish；其它任何 voice → 照旧走 `provider`。`speechRoute()` 是这个判断，`isFishVoice()` 是它的谓词。
+- 所以 `mps_speak(voice: '蒋介石')` 只影响那一句，其余一切不变。流式路径同样按 voice 判断，fish 声线直接回 `E_SPEAK_STREAM_UNSUPPORTED`，落到整段 mp3。
+- 代理失败时错误码是 `E_SPEAK_NETWORK` + `the proxy sent no response headers`，不再含糊成 HTTP 404。
+
+已知：`api.fish.audio` 在这台机器上时通时不通（13:19 两次成功，1.6 s / 2.7 s；13:40 起连续失败），同一个代理下小米域名不受影响。不是代码问题。
+
 ## 3.21.12 — 2026-12-06（内容同 3.21.11；3.21.11 被 npm 卡成 staged 版本，发不出去）
 ### 第二个服务商：fish.audio，以及能让 `mps_speak` 自己挑音色
 
