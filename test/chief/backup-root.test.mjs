@@ -15,6 +15,10 @@ import test from 'node:test';
 import { defaultBackupRoot, resolveBackupRoot } from '../../lib/chief/subagent-removal.js';
 
 const TOOLS = readFileSync(new URL('../../lib/chief/tools.js', import.meta.url), 'utf8');
+// 3.23.0 moved `mps_set_preset`'s write path into `preset-apply.js`, so the
+// second resolver call site lives there now. The guard follows the code instead
+// of pinning it to one file name: the rule is "two writers, two checks".
+const PRESET_APPLY = readFileSync(new URL('../../lib/chief/preset-apply.js', import.meta.url), 'utf8');
 
 test('3.20.6: $DSH_MERU_BACKUP_ROOT wins outright when it is an absolute path', () => {
   const root = join(tmpdir(), 'zhou-3206-env-root');
@@ -105,28 +109,33 @@ test('3.20.6: defaultBackupRoot throws the same code instead of returning a gues
 });
 
 test('3.20.6: both writers go through the resolver and refuse before writing', () => {
+  // Writer one: `mps_remove` in tools.js. Writer two: everything that writes a
+  // preset record, which since 3.23.0 is `preset-apply.js` (shared by the tool
+  // and the browser route). Two writers, two resolver calls — across the two files.
   assert.equal(TOOLS.includes('backupRootResult()'), true);
-  assert.equal(
-    (TOOLS.match(/backupRootResult\(\)/gu) ?? []).length,
-    2,
-    'the two call sites: set_preset and remove',
-  );
+  assert.equal((TOOLS.match(/backupRootResult\(\)/gu) ?? []).length, 1, 'remove is the only one left in tools.js');
+  assert.equal(PRESET_APPLY.includes('resolveBackupRoot()'), true);
+
   assert.equal(TOOLS.includes('MERU_PRESET_BACKUP_ROOT'), false, 'the old variable is gone, not shadowed');
   assert.equal(TOOLS.includes("join('C:', 'Meru', 'WorkSpace', 'Seek', 'Plugins', 'cangku', 'backup')"), false);
 
   // Each writer checks the resolver's result before it touches bytes; the
   // occurrence count keeps a third writer from being added without the check.
-  assert.equal((TOOLS.match(/backupHome\.ok !== true/gu) ?? []).length, 2);
-  assert.equal((TOOLS.match(/code: backupHome\.code/gu) ?? []).length, 2);
-  assert.equal((TOOLS.match(/tried: backupHome\.tried/gu) ?? []).length, 2);
+  const both = TOOLS + '\n' + PRESET_APPLY;
+  assert.equal((both.match(/backupHome\.ok !== true/gu) ?? []).length, 2);
+  assert.equal((both.match(/code: backupHome\.code/gu) ?? []).length, 2);
+  assert.equal((both.match(/tried: backupHome\.tried/gu) ?? []).length, 2);
 
-  // …and the two checks sit inside the two tools that write, in that order.
-  const presetAt = TOOLS.indexOf("name: 'mps_set_preset'");
+  // …the remove check sits after `mps_remove`, and the preset check sits between
+  // "we found the ledger" and "we write the frame" — a refusal before any byte.
   const removeAt = TOOLS.indexOf("name: 'mps_remove'");
-  const firstCheck = TOOLS.indexOf('backupHome.ok !== true');
-  const secondCheck = TOOLS.lastIndexOf('backupHome.ok !== true');
-  assert.ok(presetAt < firstCheck && firstCheck < removeAt, 'set_preset checks its own backup root');
-  assert.ok(removeAt < secondCheck, 'remove checks its own backup root');
+  assert.ok(removeAt < TOOLS.indexOf('backupHome.ok !== true'), 'remove checks its own backup root');
+
+  const checkAt = PRESET_APPLY.indexOf('backupHome.ok !== true');
+  const ledgerAt = PRESET_APPLY.indexOf('scanLedger(');
+  const appendAt = PRESET_APPLY.indexOf('appendPresetFrame(');
+  assert.ok(ledgerAt >= 0 && checkAt > ledgerAt, 'the preset check runs after the ledger scan');
+  assert.ok(appendAt > checkAt, 'the preset check runs before the frame is appended');
 });
 
 test('3.20.6: the help text says where old backups are and how a cleanup may decide', () => {

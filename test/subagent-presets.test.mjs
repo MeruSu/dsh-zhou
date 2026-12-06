@@ -29,14 +29,16 @@ const ROSTER = ['begonia', 'hydrangea', 'mutabilis', 'orchid', 'prunus', 'temp',
 
 function blocks() {
   const parts = text.split('\n- insert:\n');
-  // Eleven top-level inserts: seven preset blocks plus temp-archive, the bare
-  // client row, the usage host row and the speech host row. The bare row is named by the bare
-  // package specifier, which is what lets dsh-client-modules attach client.js,
-  // and its module is graph-host.js.
-  assert.equal(parts.length - 1, 11, 'the patch document has eleven top-level inserts (seven presets plus four host rows)');
+  // Twelve top-level inserts: seven preset blocks plus temp-archive, the bare
+  // client row, the usage host row, the speech host row and the preset-gui row.
+  // The bare row is named by the bare package specifier, which is what lets
+  // dsh-client-modules attach client.js, and its module is graph-host.js.
+  assert.equal(parts.length - 1, 12, 'the patch document has twelve top-level inserts (seven presets plus five host rows)');
   return parts.slice(1).map((chunk) => {
-    const preset = (chunk.match(/^ {4}- id: preset-([\w-]+)/m) ?? [])[1];
-    return { preset, chunk };
+    const id = (chunk.match(/^ {4}- id: preset-([\w-]+)/m) ?? [])[1];
+    // `preset-*` is the preset block namespace; a host row must never be read as
+    // a preset, so the id also has to be one of the seven roster presets.
+    return { preset: id !== undefined && ROSTER.includes(id) ? id : undefined, chunk };
   });
 }
 

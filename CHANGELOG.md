@@ -1,3 +1,17 @@
+## 3.23.0 — 2026-12-07
+### 会话标题旁点一下就能换预设
+
+用户的请求原话：「在你的会话标题旁边是 ‘Prunus 开发’ …… 如果我想点一下就能出现一个切换预设的表单可以做到吗，表单的实际作用是调用我们的 mps_set_preset」。确认过三条口径：**退避上限 30 秒**；**胶囊只放图标**（不放预设 id、不放中文名）；超时只说「这一轮还在跑，稍后再点」，不排队、不自动重试、零写入。
+
+- **一条写入路径，两个入口。** 把 `mps_set_preset` 里「live 走 `Session.append`、冷会话备份+追加帧+写后复核」的那段搬进 `lib/chief/preset-apply.js` 的 `applyPreset()`，工具侧只留闸门（六官、不碰自己、不碰归档、在跑就拒）。新路由调同一个函数——这样「谁问的」不再改变账本行为，也不会出现两份逐渐分叉的实现。
+- **宿主两条路由**（`preset-gui-host.js`，row id `meru-preset-gui`）：`GET /meru-preset/list?sessionId=` 回当前预设、候选与忙闲；`POST /meru-preset/set` 先等目标离开当前轮（每 700 ms 探一次，最多 30 s），空闲后写入，回执带 `waitedMs` / `wrote` / `via:'user'`。候选来自 `agentPresets.list()`，读不到就退回九个内置 id 并标 `source:'fallback'`。
+- **`E_PRESET_SELF` 不适用于这条路由**：那条规矩防的是「agent 中途改自己的 persona」，而这里是人在点。**「在跑一轮就不写」照样保留**，只是从「拒绝」改成「退避等待 + 超时零写入」。
+- **浏览器侧**：`conversation.session.header.utilities` 上一个小胶囊，16×16 双弧交换箭头（`currentColor`，不显示文字）。点开浮层列候选、当前项打勾，选中即提交；成功提示「已记录：{from} → {to}。下次打开这个会话后生效。」，不自动重开会话；失败按 `code` 分档，`E_PRESET_STILL_RUNNING` 单独一句「这一轮还在跑，稍后再点。」
+- **测试**：新增 `test/chief/preset-gui.test.mjs`（10 条：列表两来源、缺参 400、等到空闲再写、超时零写入、同值 noChange、归档拒绝、人不受自改限制、冷账本 dry-run 不落字节、冷写入只加一帧）。`test/chief/backup-root.test.mjs` 的「两个写入者都过解析器」守卫改为跨 `tools.js` + `preset-apply.js` 数两次；两处 insert 计数 11 → 12。全量 `files=130 pass=130 fail=0`。
+- 修了一个提交前发现的问题：`preset-gui-host.js` 调 `applyPreset` 时漏了 `await`，回执展开的是 Promise —— 写盘成功但 `wrote` 恒为 false。子会话按现状写了表征断言并指出缺陷，补上 `await` 后把两处断言改成断言真值。
+
+- **`tool-cordis` 只留在 `prunus`。** 用户 m13633 定的口径：创造模式归开发席，其余预设不要。从 `temp` / `wisteria` / `mutabilis` / `orchid` / `hydrangea` / `begonia` 六个预设里摘掉 `@deepseek-ai/dsh-tool-cordis` 那两行；`prunus` 与 create 模式的 `preset-cordis` 保留。摘掉之后这些角色读不到 `cordis_inspect_*`，需要读宿主服务时走插件自己的路由（`/meru-speak/*`、`/meru-preset/*`、`/meru-graph/*`）。
+
 ## 3.22.0 — 2026-12-06
 ### 朗读先说人话：一次模型请求，按句流式念出来
 
