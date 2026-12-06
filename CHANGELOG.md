@@ -1,4 +1,4 @@
-## 3.21.11 — 2026-12-06
+## 3.21.12 — 2026-12-06（内容同 3.21.11；3.21.11 被 npm 卡成 staged 版本，发不出去）
 ### 第二个服务商：fish.audio，以及能让 `mps_speak` 自己挑音色
 
 `speech.json` 的 `provider` 现在认两个值。`xiaomi` 还是老的 OpenAI 形状；`fish` 走 fish.audio 自己的接口：
