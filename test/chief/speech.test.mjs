@@ -259,6 +259,16 @@ test('3.21.11: fish has no SSE path, and its failures still come back as codes',
   assert.match(http.reason, /no credit/)
 })
 
+test('3.21.15: fish goes direct unless the config asks for the environment', () => {
+  const route = speech.speechRoute({ ...speech.SPEECH_DEFAULTS, fish: { ...speech.SPEECH_FISH_DEFAULTS } }, '蒋介石')
+  assert.equal(route.proxy, '')
+  const src = readFileSync(new URL('../../lib/chief/speech.js', import.meta.url), 'utf8')
+  assert.ok(
+    src.includes("configuredProxy === 'env' ? proxyForUrl(url) : configuredProxy"),
+    'a proxy must be named by the config, or explicitly requested with "env"',
+  )
+})
+
 test('3.21.11: a proxied host is tunnelled, a NO_PROXY host is not', () => {
   const env = { HTTPS_PROXY: 'http://127.0.0.1:65532', NO_PROXY: 'localhost, api.xiaomimimo.com' }
   assert.equal(speech.proxyForUrl('https://api.fish.audio/v1/tts', env), 'http://127.0.0.1:65532')
