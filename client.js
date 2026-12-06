@@ -3334,9 +3334,11 @@ window.__ModuleLoader__.load({
           name: 'conversation.composer.dock', id: 'dsh-zhou-temp-pill', order: -11,
         }, TempCapsule))
         /* One play button per assistant message. The slot hands over a messageId
-           only, which is why the sentence is read back out of the Chat snapshot. */
+           only, which is why the sentence is read back out of the Chat snapshot.
+           order 30 puts it after the thumbs (feedback, 10) and after a third-party
+           TTS button (xiaomi-mimo-tts, 20) without crowding either. */
         install('conversation.chat.assistant-actions', () => slots.register({
-          name: 'conversation.chat.assistant-actions', id: 'dsh-zhou-speech', order: 60,
+          name: 'conversation.chat.assistant-actions', id: 'dsh-zhou.speak', order: 30,
         }, SpeechAction))
       }
       const dropSeats = () => {
