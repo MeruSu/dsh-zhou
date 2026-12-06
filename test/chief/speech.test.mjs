@@ -172,6 +172,8 @@ test('3.21.11: fish.audio gets /v1/tts, a model header, and the raw audio back',
 
 test('3.21.11: a voice name maps to a fish model id, an id passes through untouched', () => {
   assert.equal(speech.resolveVoice('fish', '蒋介石'), speech.SPEECH_FISH_VOICES['蒋介石'])
+  assert.equal(speech.resolveVoice('fish', 'AD学姐'), '7f92f8afb8ec43bf81429cc1c9199cb1')
+  assert.equal(speech.isFishVoice('AD学姐'), true)
   assert.equal(speech.resolveVoice('fish', '  '), speech.SPEECH_FISH_VOICES['蒋介石'])
   assert.equal(speech.resolveVoice('fish', '918a8277663d476b95e2c4867da0f6a6'), '918a8277663d476b95e2c4867da0f6a6')
   assert.equal(speech.resolveVoice('xiaomi', '冰糖'), '冰糖')
