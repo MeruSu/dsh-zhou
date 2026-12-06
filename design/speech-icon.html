@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>朗读键图标：四个静图 + 一个动图</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin:0; padding:28px 32px 40px; font:14px/1.6 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; background:#faf9f7; color:#2b2a28; }
+  h1 { font-size:17px; margin:0 0 4px; font-weight:650; }
+  p.sub { margin:0 0 26px; color:#6f6b64; font-size:13px; }
+  .row { display:flex; gap:14px; flex-wrap:wrap; }
+  .card { width:212px; border:1px solid #e6e2db; border-radius:14px; background:#fff; padding:16px 16px 14px; }
+  .card.win { border-color:#d97757; box-shadow:0 0 0 3px rgba(217,119,87,.12); }
+  .stage { height:74px; display:flex; align-items:center; justify-content:center; gap:18px;
+           border-radius:10px; background:#f6f4f0; }
+  .dark { background:#22201e; }
+  .dark .stage { background:#171615; color:#e9e5df; }
+  .cap { margin-top:11px; font-weight:600; font-size:13px; }
+  .hint { margin-top:5px; color:#7a756d; font-size:12px; }
+  .dark .hint { color:#9a948b; }
+  /* the button as it will sit in the action row */
+  .btn { width:24px; height:24px; padding:0; border:0; border-radius:7px; background:transparent;
+         color:inherit; opacity:.85; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
+  .btn:hover { opacity:1; background:rgba(127,127,127,.16); }
+  .btn.playing { opacity:1; color:#d97757; }
+  svg { display:block; }
+  /* playing state: same five bars, same geometry as the static icon, breathing in place */
+  .speakwave rect { transform-box: fill-box; transform-origin: center; }
+  .speakwave.anim rect { animation: breathing 900ms ease-in-out infinite; }
+  .speakwave.anim rect:nth-of-type(2) { animation-delay:-300ms; }
+  .speakwave.anim rect:nth-of-type(3) { animation-delay:-620ms; }
+  .speakwave.anim rect:nth-of-type(4) { animation-delay:-160ms; }
+  .speakwave.anim rect:nth-of-type(5) { animation-delay:-460ms; }
+  @keyframes breathing {
+    0%,100% { transform:scaleY(.42); }
+    38% { transform:scaleY(1); }
+    68% { transform:scaleY(.66); }
+  }
+  .note { margin-top:26px; padding:14px 16px; border-radius:12px; background:#fff6f1; border:1px solid #f0ddd2; font-size:12.5px; color:#6b5145; }
+  code { font-family: ui-monospace, Consolas, monospace; font-size:12px; }
+</style>
+</head>
+<body>
+<h1>朗读键：请挑一个静图</h1>
+<p class="sub">都是自己写的 SVG，没有右上角那点。第三张是「点开后动的那个」，静图选定后就用它做播放态。</p>
+
+<div class="row">
+  <!-- A -->
+  <div class="card">
+    <div class="stage"><button class="btn" title="朗读这条消息" aria-label="朗读这条消息">
+      <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
+        <path d="M2.4 6.2v3.6M5.1 4.6v6.8M7.8 3.1v9.8M10.5 5.2v5.6M13.2 6.6v2.8"/>
+      </svg>
+    </button></div>
+    <div class="cap">A · 五根音量条</div>
+    <div class="hint">最接近你发我的那张，但去掉了右上角。中间高两边矮，一眼看出是“声音”。</div>
+  </div>
+
+  <!-- B -->
+  <div class="card">
+    <div class="stage"><button class="btn" title="朗读这条消息" aria-label="朗读这条消息">
+      <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 6.2v3.6"/>
+        <path d="M5.6 4.9v6.2"/>
+        <path d="M8.2 3.4v9.2"/>
+        <path d="M10.8 5.6v4.8"/>
+        <path d="M13.2 6.8v2.4"/>
+      </svg>
+    </button></div>
+    <div class="cap">B · 五条圆头线</div>
+    <div class="hint">同 A，线条更短更圆、留白多，缩到 14px 也不糊。</div>
+  </div>
+
+  <!-- C animated -->
+  <div class="card win">
+    <div class="stage"><button class="btn playing" title="正在朗读" aria-label="正在朗读">
+      <svg class="speakwave anim" viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
+        <rect x="1.7" y="5.5" width="1.4" height="5" rx=".7"/>
+        <rect x="4.4" y="3.9" width="1.4" height="8.2" rx=".7"/>
+        <rect x="7.1" y="2.4" width="1.4" height="11.2" rx=".7"/>
+        <rect x="9.8" y="4.5" width="1.4" height="7" rx=".7"/>
+        <rect x="12.5" y="5.9" width="1.4" height="4.2" rx=".7"/>
+      </svg>
+    </button></div>
+    <div class="cap">C · 动起来的样子（播放态）</div>
+    <div class="hint">和 A 同一套坐标、同一个 15×15 尺寸：停下时与静图逐像素一致，播放时就地呼吸。</div>
+  </div>
+
+  <!-- D speaker -->
+  <div class="card">
+    <div class="stage"><button class="btn" title="朗读这条消息" aria-label="朗读这条消息">
+      <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 6.6v2.8a.9.9 0 0 0 .9.9h1.3L9 12.9V3.1L6.2 5.7H4.9a.9.9 0 0 0-.9.9Z"/>
+        <path d="M11.2 6.1a2.7 2.7 0 0 1 0 3.8"/>
+      </svg>
+    </button></div>
+    <div class="cap">D · 小喇叭 + 一道弧</div>
+    <div class="hint">现在是这个。最“稳”，但也最像通用音量键，不像“念这段”。</div>
+  </div>
+</div>
+
+<div class="note">
+  都按 24×24 的键位、15×15 的图形画（<code>stroke-width 1.35–1.4</code>），
+  颜色吃 <code>currentColor</code>，播放态转 <code>#d97757</code>。
+  A/B 任一选中后，播放态的条高比例照它走。
+</div>
+
+<div class="row" style="margin-top:22px">
+  <div class="card dark" style="width:auto;min-width:420px">
+    <div class="cap" style="margin:0 0 10px">在深色主题下并排看一眼</div>
+    <div class="stage">
+      <button class="btn"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.4 6.2v3.6M5.1 4.6v6.8M7.8 3.1v9.8M10.5 5.2v5.6M13.2 6.6v2.8"/></svg></button>
+      <button class="btn"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"><path d="M3 6.2v3.6"/><path d="M5.6 4.9v6.2"/><path d="M8.2 3.4v9.2"/><path d="M10.8 5.6v4.8"/><path d="M13.2 6.8v2.4"/></svg></button>
+      <button class="btn playing"><svg class="speakwave anim" viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><rect x="1.7" y="5.5" width="1.4" height="5" rx=".7"/><rect x="4.4" y="3.9" width="1.4" height="8.2" rx=".7"/><rect x="7.1" y="2.4" width="1.4" height="11.2" rx=".7"/><rect x="9.8" y="4.5" width="1.4" height="7" rx=".7"/><rect x="12.5" y="5.9" width="1.4" height="4.2" rx=".7"/></svg></button>
+      <button class="btn"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.6v2.8a.9.9 0 0 0 .9.9h1.3L9 12.9V3.1L6.2 5.7H4.9a.9.9 0 0 0-.9.9Z"/><path d="M11.2 6.1a2.7 2.7 0 0 1 0 3.8"/></svg></button>
+    </div>
+  </div>
+</div>
+</body>
+</html>

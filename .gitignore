@@ -13,3 +13,4 @@ diag.jsonl
 *.log
 _spike/
 _publish/
+/*.tgz

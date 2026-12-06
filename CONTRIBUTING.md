@@ -37,3 +37,18 @@ tag 的内容以 registry 为准：先读某个版本的 `gitHead`，确认它�
 ## 3. 发版由 leader 收口
 
 开发席交付 `dist/<name>-<version>.tgz` 与字节数、条目数、sha256；`npm publish`、推 `main`、推 tag 都由 leader 做。报「发了什么」时以 registry 的 `dist.shasum` 与 `gitHead` 为准，本地 tgz 只是留档。
+
+`npm pack` 出来的 tgz 只能落 `dist/`，不要留在仓库根上——3.21.3 的包体曾跟着功能提交一起进了 git，白占 761 KB 历史；`.gitignore` 现在用 `/*.tgz` 兜住根目录这一层。
+
+## 4. bump 过的号必须真发出去，否则会卡成 staged
+
+本地 `package.json` 一旦改成 `x.y.z` 并跑过 `npm publish`，哪怕那一次以失败告终，registry 都可能已经把这个号**留成 staged 版本**。此后同号再发只会得到：
+
+```
+npm error 409 Conflict - PUT https://registry.npmjs.org/<name>
+npm error Cannot publish over previously staged version "x.y.z"
+```
+
+而 `registry.npmjs.org/<name>` 的版本表里**根本没有**这个号——所以「本地 bump 过」不等于「线上有」，也不是「等几天就好」。3.21.3 就是这么废掉的：功能全在，号被吃掉。
+
+规矩：卡了就**顺延**一个号重发（3.21.3 → 3.21.4），不要试图覆盖、不要删本地版本号，`CHANGELOG` 里写清楚哪一版没发出去、为什么。判定「发没发」只看两处：`https://registry.npmjs.org/<name>/<version>`（版本档的 `dist.shasum` 与 `gitHead`）与 `https://registry.npmjs.org/-/package/<name>/dist-tags`。整套包的 `/<name>` 文档有 300 秒缓存，`Age:` 头会明说，拿它下结论会骗自己。
