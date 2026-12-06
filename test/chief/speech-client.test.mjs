@@ -245,3 +245,27 @@ test('textFromEntries reads the sentence the user pointed at, and only its text 
   assert.equal(speech.textFromEntries([], 'm1'), '')
   assert.equal(speech.textFromEntries(undefined, 'm1'), '')
 })
+
+/* 3.21.7：点击的第一帧就要动，不能是转圈。
+   转圈等于“我在等整段 mp3”，而整段合成 45 个字要 3.3 秒、长消息更久；
+   按钮应该立刻切到自己的跳动条，声音从 PCM 流里一片一片接上来。 */
+test('the play button animates on the click and never shows a spinner', () => {
+  const source = readFileSync(join(root, 'client.js'), 'utf8')
+  assert.ok(!source.includes("className: 'mzs-speech-spin'"), 'the spinner must not be rendered any more')
+  assert.ok(source.includes('SpeechIcon(on || busy)'), 'the idle icon must become the moving bars while pending')
+  assert.ok(source.includes("(on || busy) ? ' is-playing' : ''"), 'the playing style must cover the pending state')
+  // 声音真开始后就交给 on，挂起的标志收手；8 秒只是“一次点击彻底没出声”的兜底。
+  assert.ok(source.includes('if (on) setBusy(false)'), 'once audio plays, pending must clear')
+})
+
+test('a click streams the sentence instead of waiting for one whole clip', () => {
+  const source = readFileSync(join(root, 'client.js'), 'utf8')
+  const play = source.slice(source.indexOf('const speechPlay = async (item) =>'), source.indexOf('const speechPump = async'))
+  assert.ok(play.includes('await speechPlayStream(item)'), 'streaming must be tried first')
+  assert.ok(play.indexOf('await speechPlayStream(item)') < play.indexOf("SPEECH_BASE + 'synthesize'"), 'the whole-clip route is the fallback, not the path')
+  assert.ok(!source.includes('speechWarm('), 'a click must not pay for a second full synthesis')
+  assert.ok(source.includes("SPEECH_BASE + 'stream'"), 'the browser must talk to the streaming route')
+  assert.ok(source.includes('const SPEECH_PCM_RATE = 24000'), 'PCM scheduling rate must match what the provider sends')
+  assert.ok(source.includes('createBufferSource'), 'chunks must be scheduled on one AudioContext, back to back')
+})
+

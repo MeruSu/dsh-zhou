@@ -63,7 +63,7 @@ async function call(routes, path, body, url) {
   return res
 }
 
-test('the nine routes are registered and nothing else', () => {
+test('the ten routes are registered and nothing else', () => {
   const { routes } = mount()
   assert.deepEqual([...routes.keys()].sort(), [
     '/meru-speak/config',
@@ -74,6 +74,7 @@ test('the nine routes are registered and nothing else', () => {
     '/meru-speak/owner',
     '/meru-speak/pending',
     '/meru-speak/report',
+    '/meru-speak/stream',
     '/meru-speak/synthesize',
   ])
 })

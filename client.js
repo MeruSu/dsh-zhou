@@ -3125,7 +3125,18 @@ function speechCacheKey(messageId, voice, model) {
       /** End the current clip early; `after` is 'cut' or 'fade'. */
       const speechPreempt = (after) => {
         const current = speech.current
-        if (!current || !speech.audio) return
+        if (!current) return
+        /* A streamed sentence has no <audio> element to pause and no volume to
+           ramp, so a cut is a stop: the chunks already scheduled are silenced
+           and the rest of the stream is abandoned. */
+        if (!speech.audio && typeof speech.pcmStop === 'function') {
+          const playedMs = Math.max(0, Math.round(performance.now() - speech.startedAt))
+          speech.pcmStop()
+          speechReport(current, 'interrupted', playedMs)
+          speechFinish()
+          return
+        }
+        if (!speech.audio) return
         const playedMs = Math.max(0, Math.round(performance.now() - speech.startedAt))
         if (after === 'fade') speechFadeOut(speech.config?.fallbackFadeMs ?? 200)
         const stop = () => {
@@ -3147,8 +3158,141 @@ function speechCacheKey(messageId, voice, model) {
         void speechPump()
       }
 
+      /* ── streaming playback (3.21.7) ──────────────────────────────────────
+         "点一下不能直接播放" was never a lookup problem. One whole mp3 took
+         3.3 s for 45 characters, and a long answer took far longer; the spinner
+         was simply that wait. The provider streams the same sentence as PCM
+         (24 kHz, s16le, mono), so the Host forwards it as SSE and this side
+         schedules every chunk on one AudioContext: the first sound lands in
+         about a second, and the sentence keeps arriving while it plays. */
+      const SPEECH_PCM_RATE = 24000
+      const speechPcmContext = () => {
+        const Ctor = window.AudioContext || window.webkitAudioContext
+        if (typeof Ctor !== 'function') return null
+        if (!speech.pcm) {
+          try { speech.pcm = new Ctor({ sampleRate: SPEECH_PCM_RATE }) } catch (error) { speech.pcm = new Ctor() }
+        }
+        if (speech.pcm.state === 'suspended') void speech.pcm.resume()
+        return speech.pcm
+      }
+      const speechPcmBytes = (base64) => {
+        const raw = atob(base64)
+        const out = new Uint8Array(raw.length)
+        for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i) & 0xff
+        return out
+      }
+      /**
+       * Play one sentence from the Host's PCM stream.
+       * @returns {Promise<boolean>} false when no audio arrived, so the caller can
+       *          still fall back to the whole-clip route.
+       */
+      const speechPlayStream = async (item) => {
+        const context = speechPcmContext()
+        if (context === null) return false
+        const abort = new AbortController()
+        const sources = []
+        let failed = ''
+        let nextAt = 0
+        let chunks = 0
+        speech.pcmAbort = abort
+        speech.pcmSources = sources
+        speech.pcmStop = () => {
+          try { abort.abort() } catch (error) { /* already closed */ }
+          for (const source of sources) { try { source.stop() } catch (error) { /* already ended */ } }
+        }
+        const queue = (bytes) => {
+          const frames = Math.floor(bytes.byteLength / 2)
+          if (frames === 0) return
+          const buffer = context.createBuffer(1, frames, SPEECH_PCM_RATE)
+          const view = new DataView(bytes.buffer, bytes.byteOffset, frames * 2)
+          const channel = buffer.getChannelData(0)
+          for (let i = 0; i < frames; i += 1) channel[i] = view.getInt16(i * 2, true) / 32768
+          const source = context.createBufferSource()
+          source.buffer = buffer
+          source.connect(context.destination)
+          /* Back to back, with a small lead so a late chunk never gaps: the
+             next buffer starts where the previous one stops, not "now". */
+          const at = Math.max(context.currentTime + 0.03, nextAt)
+          source.start(at)
+          nextAt = at + buffer.duration
+          sources.push(source)
+          chunks += 1
+        }
+        const drain = (block) => {
+          for (const line of block.split('\n')) {
+            if (!line.startsWith('data:')) continue
+            const payload = line.slice(5).trim()
+            if (payload === '') continue
+            let parsed
+            try { parsed = JSON.parse(payload) } catch { continue }
+            if (typeof parsed.error === 'string') { failed = parsed.error; continue }
+            if (typeof parsed.audio !== 'string' || parsed.audio === '') continue
+            queue(speechPcmBytes(parsed.audio))
+          }
+        }
+        try {
+          const res = await fetch(SPEECH_BASE + 'stream', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ text: item.text, voice: item.voice }),
+            cache: 'no-store',
+            signal: abort.signal,
+          })
+          if (!res.ok || !res.body) failed = `HTTP ${res.status}`
+          else {
+            const reader = res.body.getReader()
+            const decoder = new TextDecoder()
+            let buffer = ''
+            for (;;) {
+              const { done, value } = await reader.read()
+              if (done) break
+              buffer += decoder.decode(value, { stream: true })
+              let cut = buffer.indexOf('\n\n')
+              while (cut >= 0) {
+                drain(buffer.slice(0, cut))
+                buffer = buffer.slice(cut + 2)
+                cut = buffer.indexOf('\n\n')
+              }
+            }
+            if (buffer.trim() !== '') drain(buffer)
+          }
+        } catch (error) {
+          if (abort.signal.aborted) { failed = '' } else failed = String((error && error.message) || error)
+        }
+        if (chunks === 0) {
+          speech.pcmStop = null
+          speech.pcmSources = []
+          speech.pcmAbort = null
+          if (failed !== '') diag('speech-stream-failed', { msg: failed })
+          return false
+        }
+        /* Hold `speech.current` until the last scheduled buffer has played, so
+           the button keeps its animation and a new sentence queues behind it. */
+        const remaining = Math.max(0, (nextAt - context.currentTime) * 1000)
+        await new Promise((resolve) => { setTimeout(resolve, remaining + 90) })
+        const playedMs = Math.max(0, Math.round(performance.now() - speech.startedAt))
+        speech.pcmStop = null
+        speech.pcmSources = []
+        speech.pcmAbort = null
+        /* An interruption has already reported and finished this item; report
+           twice would double-count a sentence that was cut on purpose. */
+        if (speech.current !== item) return true
+        if (abort.signal.aborted) speechReport(item, 'interrupted', playedMs)
+        else speechReport(item, 'played', playedMs)
+        speechFinish()
+        return true
+      }
+
       const speechPlay = async (item) => {
         if (typeof item.text !== 'string' || item.text.trim() === '') { void speechPump(); return }
+        /* Streaming first: the whole-clip route below is the fallback for a
+           provider that will not stream, not the normal path. */
+        speech.current = item
+        speech.startedAt = performance.now()
+        speech.samples = []
+        speechNotify()
+        if (await speechPlayStream(item)) return
+        speech.current = null
         /* A clip this machine already made starts immediately: the round trip to
            the provider is the several seconds the user complained about. */
         const cacheKey = speechClipKeyOf(item.messageId, item.voice)
@@ -3285,27 +3429,9 @@ function speechCacheKey(messageId, voice, model) {
       }
       const speechClipKeyOf = (messageId, voice) => speechCacheKey(messageId, voice, speech.config?.model)
 
-      /** Make one clip ahead of time so the button finds it already made. */
-      const speechWarm = (item) => {
-        if (!item || typeof item.text !== 'string' || item.text.trim() === '') return
-        const key = speechClipKeyOf(item.messageId, item.voice)
-        if (key === '\u0000\u0000\u0000' || speech.clipCache.has(key) || speech.warming.has(key)) return
-        speech.warming.add(key)
-        void (async () => {
-          try {
-            const res = await fetch(SPEECH_BASE + 'synthesize', {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ text: item.text, voice: item.voice }),
-              cache: 'no-store',
-            })
-            if (!res.ok || !(res.headers.get('content-type') ?? '').startsWith('audio/')) return
-            const blob = await res.blob()
-            speechClipPut(key, URL.createObjectURL(blob))
-          } catch (error) { /* a warm-up that fails costs nothing but the next round trip */ }
-          finally { speech.warming.delete(key) }
-        })()
-      }
+      /* 3.21.7 dropped the click-time warm-up: it synthesised a whole clip the
+         click then played as one file, which is exactly the wait streaming
+         removes — and it charged the provider twice per click. */
 
       /* ── auto-read, from outside the Session (3.21.3) ─────────────────────
          The component that used to carry this only mounts while its Session is
@@ -3342,9 +3468,6 @@ function speechCacheKey(messageId, voice, model) {
               : await speechTextFor(newest.sessionId, newest.messageId)
             if (text === '') return
             const item = { text, voice: undefined, sessionId: newest.sessionId, messageId: newest.messageId }
-            /* Warm the cache under the same key the button will ask for, so a
-               click during or after playback of this very answer is instant. */
-            speechWarm(item)
             speechEnqueue({ ...item, priority: priorityOf('auto'), source: 'auto' })
           } catch (error) { /* Host down: keep polling quietly */ }
         }
@@ -3438,6 +3561,9 @@ function speechCacheKey(messageId, voice, model) {
         React.useEffect(() => speechSubscribe(() => {
           setOn(speech.current !== null && speech.current.messageId === messageId)
         }), [messageId])
+        /* Once the sentence is actually playing, the animation is real and the
+           pending flag has done its job. */
+        React.useEffect(() => { if (on) setBusy(false) }, [on])
         /* A click has to look alive at once: the spinner is the feedback while the
            Session is being resolved and the sentence read. When the clip is
            already in memory this whole path is a Map lookup. Every outcome is
@@ -3475,7 +3601,6 @@ function speechCacheKey(messageId, voice, model) {
               })
               if (speechFetchPlan({ session: target, hasText: text !== '', ownerTried }) === 'play') {
                 const item = { text, voice: undefined, sessionId: target, messageId }
-                speechWarm(item)
                 speechEnqueue({ ...item, priority: priorityOf('button'), source: 'button' })
               } else {
                 setHint('这条消息读不到原文')
@@ -3486,18 +3611,20 @@ function speechCacheKey(messageId, voice, model) {
               setHint('朗读失败：' + String((error && error.message) || error))
               setTimeout(() => setHint(''), 4000)
             } finally {
-              setTimeout(() => setBusy(false), 400)
+              /* No spinner any more: the bars start moving on the click and keep
+                 moving while the sentence is found and the first chunk arrives.
+                 The cap only catches a click that never produced sound at all. */
+              setTimeout(() => setBusy(false), 8000)
             }
           })()
         }
         return e('button', {
           type: 'button',
-          className: `mzs-speech${on ? ' is-playing' : ''}`,
+          className: `mzs-speech${(on || busy) ? ' is-playing' : ''}`,
           title: hint === '' ? '朗读这条消息' : hint,
           'aria-label': hint === '' ? '朗读这条消息' : hint,
-          disabled: busy,
           onClick: click,
-        }, busy ? e('span', { className: 'mzs-speech-spin', 'aria-hidden': 'true' }) : SpeechIcon(on))
+        }, SpeechIcon(on || busy))
       }
 
       /* The sentence is already in this page: the open conversation holds its own

@@ -15,6 +15,7 @@
  * @module dsh-zhou/speak-host
  */
 
+import { SPEECH_STREAM } from './lib/chief/speech.js';
 import { sharedSpeechRuntime } from './lib/chief/speech-runtime.js';
 import { readSessionMessages, assistantTextById, findAssistantText, hotnessOf } from './lib/chief/transcript.js';
 import { createSessionIndex } from './lib/chief/session-index.js';
@@ -294,6 +295,45 @@ export function apply(ctx) {
       }
     },
   }), 'speak-host: synthesize')
+
+  // The streaming twin of /synthesize: the sentence is synthesised as PCM and
+  // forwarded chunk by chunk, so the browser can start playing in about a second
+  // instead of after the last character (3.3 s for 45 characters, measured
+  // 2026-12-06). Opening the SSE by hand keeps the Host out of the audio path.
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: '/meru-speak/stream',
+    handler: async (req, res) => {
+      const body = await readJson(req);
+      if (body === null || typeof body.text !== 'string' || body.text.trim() === '') {
+        json(res, 400, { ok: false, code: 'E_SPEAK_TEXT', message: 'text is required' });
+        return;
+      }
+      // A closed page is a cancelled request: stop paying the provider for it.
+      const abort = new AbortController();
+      res.on('close', () => abort.abort());
+      res.writeHead(200, {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-store',
+        connection: 'keep-alive',
+        'x-accel-buffering': 'no',
+      });
+      const send = (value) => {
+        try { res.write(`data: ${JSON.stringify(value)}\n\n`) } catch { /* the page is gone */ }
+      };
+      try {
+        const result = await runtimeOf().streamSpeech(body.text, body.voice, async (bytes) => {
+          send({ sampleRate: SPEECH_STREAM.sampleRate, channels: SPEECH_STREAM.channels, audio: bytes.toString('base64') });
+        }, abort.signal);
+        if (result.ok !== true) send({ error: result.code ?? 'E_SPEAK_INTERNAL', reason: result.reason ?? '' });
+        else send({ done: true, chunks: result.chunks });
+      } catch (error) {
+        send({ error: 'E_SPEAK_INTERNAL', reason: String(error?.message ?? error) });
+      } finally {
+        try { res.end() } catch { /* already closed */ }
+      }
+    },
+  }), 'speak-host: stream')
 
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',

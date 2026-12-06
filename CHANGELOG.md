@@ -1,3 +1,20 @@
+## 3.21.7 — 2026-12-06
+### 点一下就有声：改成流式 PCM，转圈彻底拿掉
+
+用户第三次报障（m12367）：「点一下不能直接播放，而且点一下还是会转圈，我们不是有动画吗，为什么会出现转圈，你抄抄 xiaomitts 啊」。两件事都成立：
+
+1. **转圈是「等整段 mp3」的外观，不是查找慢。** 实测同一条 `/meru-speak/synthesize`，45 个汉字耗时 **3,325 ms**，长消息按字数线性放大到十秒以上。spinner 就是这个等待的可视化。
+2. **`dsh-xiaomi-tts` 之所以「一点就播」，是因为它流式。** 同一个 `/chat/completions`，`stream: true`，音频在 `choices[0].delta.audio.data` 里（base64 **PCM s16le / 24 kHz / 单声道**），浏览器边收边排程播放，第一声大约一秒内出来。
+
+这一版照做：
+
+- **宿主**：`lib/chief/speech.js` 新增 `synthesizeStream()`（SSE 解析 + 逐块 `onChunk`，`[DONE]`、空行、坏行都跳过；一个 chunk 被拆成两次 read 也不会丢）；`speech-runtime.js` 暴露 `streamSpeech()`；`speak-host.js` 新增 `POST /meru-speak/stream`，以 `text/event-stream` 逐块转发 `{sampleRate, channels, audio}`，页面关闭即 abort（不再为一个没人听的句子付钱）。
+- **浏览器**：`speechPlayStream()` 用一个 `AudioContext(24000)`，每块解成 `AudioBuffer` 后**首尾相接**排程（`max(now+0.03, nextAt)`），声音从第一帧就开始；流里一条音频都没有时自动落回整段 mp3 老路径。
+- **按钮**：不再有 spinner。点击的第一帧就切到我们自己的跳动条（`mzs-speech-wave`），声音接上后转成真正的播放态；8 秒兜底只防「点了彻底没出声」。中断（真人开口）对流式路径同样生效：停止已排程的 buffer 并报 `interrupted`。
+- **顺手去掉点击时的整段预合成**：`speechWarm()` 每次点击都会额外合成一整段（等于双份 API 开销），流式之后毫无意义，已删除；`min 响应` 更快也更省钱。
+
+测试：新增 `test/chief/speech-stream.test.mjs` 6 条（顺序、跨 read 切分、无音频、HTTP 失败、坏行跳过、采样率），`speech-client.test.mjs` 增 3 条源码守卫（不许再出现 spinner、挂起也要动、流式必须排在整段路径之前），`speech-host.test.mjs` 路由表更新为十条。全量 127 文件 127 pass。
+
 ## 3.21.6 — 2026-12-06
 ### 点哪条读哪条：正文从页面内存里取，账本降为兜底
 
