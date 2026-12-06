@@ -137,8 +137,83 @@ test('group 3: the provider gets an OpenAI-shaped body and the audio is decoded'
   assert.deepEqual(body.audio, { format: 'mp3', voice: '冰糖' })
 })
 
-test('group 3: every provider failure is a code, not a throw', async () => {
-  const config = { ...speech.SPEECH_DEFAULTS, apiKey: 'k' }
+test('3.21.11: fish.audio gets /v1/tts, a model header, and the raw audio back', async () => {
+  const seen = []
+  const fetchImpl = async (url, init) => {
+    seen.push({ url, init })
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: (name) => (name === 'content-type' ? 'audio/mpeg' : null) },
+      arrayBuffer: async () => new Uint8Array([0x49, 0x44, 0x33]).buffer,
+    }
+  }
+  const config = {
+    ...speech.SPEECH_DEFAULTS,
+    provider: 'fish',
+    baseURL: 'https://api.fish.audio',
+    model: 's3-pro-free',
+    apiKey: 'secret-key',
+  }
+  const result = await speech.synthesize({ config, text: '你好', voice: '蒋介石', fetchImpl })
+
+  assert.equal(result.ok, true)
+  assert.equal(result.bytes.toString(), 'ID3')
+  assert.equal(result.contentType, 'audio/mpeg')
+  assert.equal(seen[0].url, 'https://api.fish.audio/v1/tts')
+  assert.equal(seen[0].init.headers.authorization, 'Bearer secret-key')
+  assert.equal(seen[0].init.headers.model, 's3-pro-free')
+  const body = JSON.parse(seen[0].init.body)
+  assert.equal(body.text, '你好')
+  assert.equal(body.reference_id, speech.SPEECH_FISH_VOICES['蒋介石'])
+  assert.equal(body.format, 'mp3')
+})
+
+test('3.21.11: a voice name maps to a fish model id, an id passes through untouched', () => {
+  assert.equal(speech.resolveVoice('fish', '蒋介石'), speech.SPEECH_FISH_VOICES['蒋介石'])
+  assert.equal(speech.resolveVoice('fish', '  '), speech.SPEECH_FISH_VOICES['蒋介石'])
+  assert.equal(speech.resolveVoice('fish', '918a8277663d476b95e2c4867da0f6a6'), '918a8277663d476b95e2c4867da0f6a6')
+  assert.equal(speech.resolveVoice('xiaomi', '冰糖'), '冰糖')
+  assert.equal(speech.isFishProvider('FISH'), true)
+  assert.equal(speech.isFishProvider('xiaomi'), false)
+})
+
+test('3.21.11: fish has no SSE path, and its failures still come back as codes', async () => {
+  const stream = await speech.synthesizeStream({
+    config: { ...speech.SPEECH_DEFAULTS, provider: 'fish', apiKey: 'k' },
+    text: 'hi',
+    voice: '蒋介石',
+    onChunk: () => {},
+  })
+  assert.equal(stream.ok, false)
+  assert.equal(stream.code, 'E_SPEAK_STREAM_UNSUPPORTED')
+
+  const config = { ...speech.SPEECH_DEFAULTS, provider: 'fish', apiKey: 'k' }
+  const http = await speech.synthesize({
+    config, text: 'hi', voice: '蒋介石',
+    fetchImpl: async () => ({ ok: false, status: 402, text: async () => '{"message":"no credit"}' }),
+  })
+  assert.equal(http.code, 'E_SPEAK_HTTP')
+  assert.match(http.reason, /402/)
+  assert.match(http.reason, /no credit/)
+})
+
+test('3.21.11: a proxied host is tunnelled, a NO_PROXY host is not', () => {
+  const env = { HTTPS_PROXY: 'http://127.0.0.1:65532', NO_PROXY: 'localhost, api.xiaomimimo.com' }
+  assert.equal(speech.proxyForUrl('https://api.fish.audio/v1/tts', env), 'http://127.0.0.1:65532')
+  assert.equal(speech.proxyForUrl('https://api.xiaomimimo.com/v1/tts', env), '')
+  assert.equal(speech.proxyForUrl('https://api.fish.audio/v1/tts', { NO_PROXY: 'fish.audio' }), '')
+  assert.equal(speech.proxyForUrl('https://api.fish.audio/v1/tts', { HTTPS_PROXY: '', HTTP_PROXY: '' }), '')
+})
+
+test('3.21.11: an explicit proxy in the config is accepted like any other string', () => {
+  const { config, problems } = speech.normalizeSpeechConfig({ proxy: 'http://127.0.0.1:65532' })
+  assert.equal(config.proxy, 'http://127.0.0.1:65532')
+  assert.deepEqual(problems, [])
+  assert.equal(speech.normalizeSpeechConfig({ proxy: 8080 }).config.proxy, '')
+})
+
+test('group 3: every provider failure is a code, not a throw', async () => {  const config = { ...speech.SPEECH_DEFAULTS, apiKey: 'k' }
   const http = await speech.synthesize({
     config, text: 'hi', voice: 'v',
     fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }),

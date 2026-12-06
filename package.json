@@ -1,6 +1,6 @@
 {
   "name": "dsh-zhou",
-  "version": "3.21.10",
+  "version": "3.21.11",
   "description": "用周礼六官体制帮你的DSH自进化。",
   "type": "module",
   "exports": {
@@ -59,7 +59,9 @@
       "patch": "./cordis.patch.yml"
     },
     "client": {
-      "inject": ["@deepseek-ai/dsh-client-ui-context-menu"],
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-context-menu"
+      ],
       "immediately": true,
       "platform": "web"
     }

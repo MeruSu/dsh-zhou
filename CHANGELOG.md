@@ -1,4 +1,18 @@
+## 3.21.11 — 2026-12-06
+### 第二个服务商：fish.audio，以及能让 `mps_speak` 自己挑音色
+
+`speech.json` 的 `provider` 现在认两个值。`xiaomi` 还是老的 OpenAI 形状；`fish` 走 fish.audio 自己的接口：
+
+- `POST https://api.fish.audio/v1/tts`，模型放在**请求头** `model: s3-pro-free`，音色放在 body 的 `reference_id`（一个模型 id），回复就是音频本体，没有 JSON 壳、没有 base64。
+- 音色可以用名字：`SPEECH_FISH_VOICES` 里已经收了 `蒋介石`（`918a8277663d476b95e2c4867da0f6a6`，1,413 marks / 2,368 likes / 155 k 次合成）和 `蒋介石_我不明白`；写模型 id 也照样能用。
+- `mps_speak(voice: '蒋介石')` 对这一个句子换音色，不影响 `speech.json` 里的默认音色，也不影响播放键与自动朗读。
+- **代理**：`api.fish.audio` 在这台机器上直连超时，只有走本机 HTTP 代理才通，而 Node 的 `fetch` 不认 `HTTPS_PROXY`。所以新增 `proxy` 配置键（空＝先看环境变量，再直连），并自带一个 CONNECT 隧道实现：`proxyForUrl()` 判断该不该走、`proxyFetch()` 建隧道发单条请求。`NO_PROXY` 里的域名（含小米那个）照旧直连。
+- fish 没有我们要用的 SSE 通道，所以 `synthesizeStream()` 对它直接回 `E_SPEAK_STREAM_UNSUPPORTED`，调用方立刻落到整段 mp3 那条路上——不浪费一次请求，也不改播放器的任何逻辑。
+
+实测（2026-12-06，真 key、真接口）：`synthesize()` 一句 12 汉字，1.6–2.7 s 回来，67–69 KB `audio/mpeg`。
+
 ## 3.21.10 — 2026-12-06
+
 ### 按一下是一个决定：播放中按自己＝终止，终止就停在那儿
 
 用户（m12784）：「在播放的过程中再点消息B的播放按键 应该是终止这条消息的播放 在终止之后 再点一下才是继续播放 重新播放那个消息B 不是点一下再直接重新播放」。
