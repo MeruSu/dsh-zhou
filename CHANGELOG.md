@@ -9,6 +9,7 @@
 - **新增 `lib/chief/transcript.js`**：`readSessionMessages(home, sessionId)`（逐 zstd 帧解、坏帧坏行跳过、默认 400 帧 / 64 MB 封顶）、`assistantTextById`、`hotnessOf`、`humanSpoke`——上面两条宿主路由都建在它上面，测试可以直接喂手工账本。
 - **打断不硬切**：同一优先级不许抢（`<` 而非 `<=`）；2 秒窗口内最近 3 个采样（RMS）全低于 `-45 dBFS` 才 `cut`，窗口到期则 200 ms `fade` 兜底。分析器**每个片段重建**（旧的先 `disconnect()`）——绑死在第一个 `<audio>` 上会让第二个片段起采不到声音，首个静音窗口就误判 `cut`。插队是真的接了线：`speechEnqueue` 发现当前在播的东西优先级更低时挂一个 `preempt` 请求，采样循环每帧问一次 `planInterrupt`，窗口到期由定时器强制判一次——不是 `urgent` 排在队尾后面等。
 - **`speech.json`**：`<DSH_HOME>/dsh-zhou/speech.json`，首跑写默认；单键坏值回退并 warn 一次，整文件坏掉回 `E_SPEAK_CONFIG`；密钥只在这里，回执与 `GET /meru-speak/config` 都不回它（只回 `hasKey`）。`lib/chief/backup-exclusions.js` 的清单把它排除出 R2 备份，路径直接 import `speech.js` 的 `SPEECH_CONFIG_RELATIVE`，不在两处各写一遍。
+- **浏览器轮询只在语音开关打开时运行**：关着时不起任何定时器；打开开关才取一次 `GET /meru-speak/config` 并开始 700 ms 的 `pending` 轮询，关掉即停。
 
 测试：`test/chief/speech.test.mjs`（12 条，配置/码点/provider/缓存/备份排除清单）、`test/chief/speech-runtime.test.mjs`（10 条，邮箱上限、等待、静音持久化）、`test/chief/transcript.test.mjs`（10 条，逐帧解账本、取正文、真人判定）、`test/chief/speech-client.test.mjs`（8 条，用 vm 载入真 `client.js` 的纯函数，并钉住「播放键与自动朗读问宿主」与打断接线）、`test/chief/speech-host.test.mjs`（8 条，七条路由：`config`/`synthesize`/`pending`/`report`/`mute`/`message`/`hot`）。
 

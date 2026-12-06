@@ -626,18 +626,18 @@ node tools/preset-healthcheck.mjs --json
 
 ## 十三、语音（3.21.0）
 
-语音有三条路进来：`mps_speak`（工具，任何会话都能调）、每条回答下方的播放键（点一次读全文）、自动朗读（只对「热」的会话）。
+语音有三条路进来：`mps_speak`（工具，任何会话都能调）、每条回答下方的播放键（点一次读全文）、自动朗读（只对「热」的会话）。播放键要读的正文由宿主按消息 id 从会话账本里取（`GET /meru-speak/message`），不读浏览器里的聊天快照。
 
 它们**不是一套队列，是两份状态**，分开是要紧的：
 
-- **宿主邮箱**（`lib/chief/speech-runtime.js`）：只放 `mps_speak` 排进来的句子。浏览器每 700 ms 用 `GET /meru-speak/pending` 取一条，播完用 `POST /meru-speak/report` 回报「读完了 / 被打断 / 失败」。`mps_speak(wait:true)` 等的就是这份回执。
+- **宿主邮箱**（`lib/chief/speech-runtime.js`）：只放 `mps_speak` 排进来的句子。浏览器每 700 ms 用 `GET /meru-speak/pending` 取一条，播完用 `POST /meru-speak/report` 回报「读完了 / 被打断 / 失败」。`mps_speak(wait:true)` 等的就是这份回执。宿主侧的 `/meru-speak/*` 一共**七条**路由：`config`、`synthesize`、`pending`、`report`、`mute`、`message`、`hot`（实现见 `speak-host.js`）。浏览器轮询**只在语音开关打开时运行**——关着时一个定时器都不起，不是空转 700 ms 再发现没开。
 - **浏览器队列**（`client.js`）：播放键和自动朗读直接进这里，按优先级插队。上限是 `queueLimit`（默认 3），满了先丢最早的一条自动朗读；一条自动朗读都找不到就不丢——队列可能暂时超过上限，因为手点的播放键永远不丢也不拒。没人取的句子超过 `autoExpireSeconds`（默认 90 秒）在出队时作废。
 
 一句话：宿主那边是「谁让我说」，浏览器这边是「这个页面上还要说什么」。
 
 ### 配置在 `speech.json`，不在 `cordis.patch.yml`
 
-`<DSH_HOME>/dsh-zhou/speech.json`。第一次用到时按默认值写出来，之后手改它就生效——**宿主一侧不需要重启**，因为每次朗读前都重读一次。浏览器那一侧只认自己启动时取到的那份：`autoPlay`/`hotCount`/`hotMinutes`/`interrupt*`/`queueLimit`/`autoExpireSeconds`/`maxChars` 改完要重开语音开关或刷新页面（`mps_speak`、播放键、邮箱这些宿主侧行为不受影响）。坏值不会让宿主起不来：单个键回退默认并 warn 一次，整个文件坏掉则回退成默认配置，并用 `E_SPEAK_CONFIG` 明确拒绝这次朗读（不是静默用默认值读）。
+`<DSH_HOME>/dsh-zhou/speech.json`。第一次用到时按默认值写出来，之后手改它就生效——**宿主一侧不需要重启**，因为每次朗读前都重读一次。浏览器那一侧只在打开语音开关（或刷新页面）时取一次，所以 `autoPlay`/`hotCount`/`hotMinutes`/`interrupt*`/`queueLimit`/`autoExpireSeconds`/`maxChars` 的改动要重开开关或刷新页面才生效（`mps_speak`、播放键、邮箱这些宿主侧行为不受影响）。坏值不会让宿主起不来：单个键回退默认并 warn 一次，整个文件坏掉则回退成默认配置，并用 `E_SPEAK_CONFIG` 明确拒绝这次朗读（不是静默用默认值读）。
 
 | 键 | 默认 | 说明 |
 |---|---|---|
@@ -665,7 +665,7 @@ node tools/preset-healthcheck.mjs --json
 高优先级的朗读要抢麦之前，先看两件事：
 
 - **同一优先级不许抢**（`canInterrupt` 用 `<` 不是 `<=`），所以两条自动朗读不会互相掐。
-- **只在静音谷里切**：2 秒窗口内取最近 3 个采样，全部低于 `-45 dBFS` 才 `cut`；窗口到期还没等到谷，就 `fade`（`fallbackFadeMs` 毫秒淡出）后接上。**绝不在一句话中间硬切**——那是能听出来的。
+- **只在静音谷里切**：2 秒窗口内取最近 3 个采样，全部低于 `-45 dBFS` 才 `cut`；窗口到期还没等到谷，就 `fade`（`fallbackFadeMs` 毫秒淡出）后接上。**绝不在一句话中间硬切**——那是能听出来的。分析器**每个片段重建**（旧的先 `disconnect()`），不绑死在第一个 `<audio>` 上：绑死会让第二个片段取不到采样，首个静音窗口就误判成 `cut`。
 
 优先级：`urgent=1`（`mps_speak(urgent:true)`）< 普通朗读 `2` < 播放键 `2.5` < 自动朗读 `3`。数字越小越重要。
 
