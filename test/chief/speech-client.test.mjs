@@ -136,7 +136,7 @@ test('3.21.0: the play button and auto reading ask the Host, not the snapshot', 
   const source = readFileSync(join(root, 'client.js'), 'utf8')
   assert.match(source, /speechTextFor = async \(sessionId, messageId\)/)
   assert.match(source, /['`]message\?session=\$\{encodeURIComponent\(sessionId\)\}/)
-  assert.match(source, /hot\?session=\$\{encodeURIComponent\(sessionId\)\}/)
+  // 3.21.3: the hot verdict rides on the global "what is new" question instead.
   assert.doesNotMatch(source, /node\.blocks/)
   assert.doesNotMatch(source, /node\.author/)
 })
@@ -150,4 +150,59 @@ test('3.21.0: the preemption request is actually wired into the sampler', () => 
   assert.match(source, /speechWatchPreemption\(false\)\s*\n\s*speech\.raf = requestAnimationFrame\(tick\)/)
   assert.match(source, /speechPreempt\(action\)/)
   assert.match(source, /speech\.preempt = \{/)
+})
+
+
+test('3.21.3: newestOf keeps one answer per Session, the newest one', () => {
+  const items = [
+    { sessionId: 's-a', messageId: 'a-1', at: 1765000000000, text: '旧' },
+    { sessionId: 's-b', messageId: 'b-1', at: 1765000300000, text: '较新' },
+  ]
+  assert.equal(speech.newestOf(items).messageId, 'b-1')
+  assert.equal(speech.newestOf([]), undefined)
+  assert.equal(speech.newestOf(undefined), undefined)
+  assert.equal(speech.newestOf([{ messageId: 'x', at: 1 }, { messageId: 'y', at: 'nope' }]).messageId, 'x')
+})
+
+test('3.21.3: the memory cache key separates message, voice and model', () => {
+  const one = speech.cacheKey('m-1', 'zh_female_qingxin', 'mimo-v2.5-tts')
+  assert.equal(one, speech.cacheKey('m-1', 'zh_female_qingxin', 'mimo-v2.5-tts'))
+  assert.notEqual(one, speech.cacheKey('m-2', 'zh_female_qingxin', 'mimo-v2.5-tts'))
+  assert.notEqual(one, speech.cacheKey('m-1', 'zh_male_shaonianzixin', 'mimo-v2.5-tts'))
+  assert.notEqual(one, speech.cacheKey('m-1', 'zh_female_qingxin', 'another-model'))
+})
+
+test('3.21.3: the cache holds eight clips and drops the oldest, not the newest', () => {
+  const cache = new Map()
+  for (let index = 0; index < 8; index += 1) {
+    assert.equal(speech.clipStore(cache, 'k' + index, 'url-' + index, 8).length, 0)
+  }
+  // Touching an old key must make it young again: the next eviction takes k1.
+  speech.clipStore(cache, 'k0', 'url-0', 8)
+  const evicted = speech.clipStore(cache, 'k8', 'url-8', 8)
+  assert.equal(evicted.length, 1)
+  assert.equal(evicted[0], 'url-1')
+  assert.equal(cache.has('k0'), true)
+  assert.equal(cache.has('k1'), false)
+  assert.equal(cache.size, 8)
+})
+
+test('3.21.3: the player reads the cache before it asks for a clip, and the driver is global', () => {
+  const source = readFileSync(join(root, 'client.js'), 'utf8')
+  const play = source.slice(source.indexOf('const speechPlay = '), source.indexOf('const speechPump = '))
+  assert.ok(play.includes('speechClipGet(cacheKey)'), 'speechPlay must read the clip cache')
+  assert.ok(
+    play.indexOf('speechClipGet(cacheKey)') < play.indexOf("fetch(SPEECH_BASE + 'synthesize'"),
+    'the cache read must come before the network call',
+  )
+  assert.ok(play.includes("speechClipPut(cacheKey, url)"), 'a fresh clip must be kept')
+  // 自动朗读不能在消息组件的 useEffect 里：那正是「会话外不播」的根因。
+  const action = source.slice(source.indexOf('const SpeechAction = '), source.indexOf('const installSpeechMenu = '))
+  assert.equal(action.includes('speechHotFor'), false, 'auto reading must not live in the message component')
+  assert.ok(source.includes('speechNewStart()'), 'the global driver must be started by apply()')
+  assert.ok(source.includes('new?since='), 'the driver must ask for what is new since a timestamp')
+  // 播放键必须能自己找到会话，槽位只给 messageId。
+  assert.ok(action.includes('speechResolveSession(messageId)'), 'the button must resolve its own Session')
+  assert.ok(source.includes('owner?message='), 'resolution goes through the owner route')
+  assert.ok(source.includes("diag('speech-session-resolved'"), 'resolution must leave a trace in diag.jsonl')
 })

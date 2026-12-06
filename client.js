@@ -1954,11 +1954,61 @@ window.__ModuleLoader__.load({
       return chars.length <= maxChars ? sentence : `${chars.slice(0, maxChars).join('')}…`
     }
 
+    /**
+     * The one clip worth playing out of a batch of "new answers" (3.21.3).
+     *
+     * A page that was closed while five Sessions answered must say the newest
+     * thing once; replaying the other four is the backlog the design forbids.
+     * Returns the newest item, or `undefined` for an empty batch.
+     */
+    function speechNewestOf(items) {
+      if (!Array.isArray(items) || items.length === 0) return undefined
+      let newest
+      for (const item of items) {
+        if (item === null || typeof item !== 'object') continue
+        const at = typeof item.at === 'number' && Number.isFinite(item.at) ? item.at : 0
+        if (newest === undefined || at > newest.at) newest = { ...item, at }
+      }
+      return newest
+    }
+
+    /**
+     * Cache key for one synthesized clip (3.21.3).
+     *
+     * The same answer is spoken with one voice and one model, so those three
+     * facts identify the audio exactly. The key never lands on disk and never
+     * contains the text — only its identity.
+     */
+    /* Move `key` to the front of the cache and return whatever fell off the back.
+   Kept here, at factory scope, so the test can exercise the same eviction the
+   player uses without mounting a browser (3.21.3). */
+function speechClipStore(cache, key, url, limit) {
+  cache.delete(key)
+  cache.set(key, url)
+  const evicted = []
+  while (cache.size > limit) {
+    const oldest = cache.keys().next().value
+    evicted.push(cache.get(oldest))
+    cache.delete(oldest)
+  }
+  return evicted
+}
+
+function speechCacheKey(messageId, voice, model) {
+      const id = messageId === undefined || messageId === null ? '' : String(messageId)
+      const say = typeof voice === 'string' ? voice : ''
+      const engine = typeof model === 'string' ? model : ''
+      return `${id}\u0000${say}\u0000${engine}`
+    }
+
     module.exports.speech = Object.freeze({
       priorityOf: speechPriorityOf,
       canInterrupt: speechCanInterrupt,
       planInterrupt: speechPlanInterrupt,
       pickShortReport: speechPickShortReport,
+      newestOf: speechNewestOf,
+    clipStore: speechClipStore,
+      cacheKey: speechCacheKey,
       PRIORITY: SPEECH_PRIORITY,
     })
 
@@ -2818,13 +2868,24 @@ window.__ModuleLoader__.load({
            pickShortReport — how a long answer becomes one sayable sentence
          ─────────────────────────────────────────────────────────────────── */
       let speechStyleDisposer = undefined
-      let speechMenuDispose = undefined
+      const speechMenuDispose = []
       const SPEECH_CSS = `
-        .mzs-speech{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;
-          border:0;border-radius:6px;background:transparent;color:inherit;opacity:.62;cursor:pointer}
+        .mzs-speech{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;
+          border:0;border-radius:6px;background:transparent;color:inherit;opacity:.85;cursor:pointer}
         .mzs-speech:hover{opacity:1;background:rgba(127,127,127,.16)}
         .mzs-speech:disabled{opacity:.35;cursor:default}
         .mzs-speech.is-playing{opacity:1;color:#d97757}
+        .mzs-speech .mzs-speech-spin{width:12px;height:12px;border:1.5px solid currentColor;border-right-color:transparent;
+          border-radius:50%;animation:mzs-speech-spin .7s linear infinite}
+        @keyframes mzs-speech-spin{to{transform:rotate(360deg)}}
+        .mzs-speech .mzs-wave rect{transform-box:fill-box;transform-origin:center}
+        .mzs-speech.is-playing .mzs-wave rect{animation:mzs-speech-wave .9s ease-in-out infinite}
+        .mzs-speech.is-playing .mzs-wave rect:nth-of-type(2){animation-delay:-300ms}
+        .mzs-speech.is-playing .mzs-wave rect:nth-of-type(3){animation-delay:-620ms}
+        .mzs-speech.is-playing .mzs-wave rect:nth-of-type(4){animation-delay:-160ms}
+        .mzs-speech.is-playing .mzs-wave rect:nth-of-type(5){animation-delay:-460ms}
+        @keyframes mzs-speech-wave{0%,100%{transform:scaleY(.42)}38%{transform:scaleY(1)}68%{transform:scaleY(.66)}}
+        @media (prefers-reduced-motion:reduce){.mzs-speech.is-playing .mzs-wave rect{animation:none}}
       `
       const SPEECH_BASE = '/meru-speak/'
       /* The rules themselves are declared at factory scope (see `module.exports.speech`)
@@ -2851,6 +2912,11 @@ window.__ModuleLoader__.load({
         config: null,
         muted: new Set(),
         pollTimer: 0,
+        /* 3.21.3 — the auto-read driver and the in-memory clip cache. */
+        nowTimer: 0,
+        sinceTs: 0,
+        clipCache: new Map(),
+        warming: new Set(),
         listeners: new Set(),
         seq: 0,
       }
@@ -3032,26 +3098,37 @@ window.__ModuleLoader__.load({
 
       const speechPlay = async (item) => {
         if (typeof item.text !== 'string' || item.text.trim() === '') { void speechPump(); return }
+        /* A clip this machine already made starts immediately: the round trip to
+           the provider is the several seconds the user complained about. */
+        const cacheKey = speechClipKeyOf(item.messageId, item.voice)
+        const cachedUrl = item.messageId === undefined || item.messageId === null ? undefined : speechClipGet(cacheKey)
         let bytes
-        try {
-          const res = await fetch(SPEECH_BASE + 'synthesize', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ text: item.text, voice: item.voice }),
-            cache: 'no-store',
-          })
-          if (!res.ok || !(res.headers.get('content-type') ?? '').startsWith('audio/')) {
+        let url = cachedUrl
+        if (url === undefined) {
+          try {
+            const res = await fetch(SPEECH_BASE + 'synthesize', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ text: item.text, voice: item.voice }),
+              cache: 'no-store',
+            })
+            if (!res.ok || !(res.headers.get('content-type') ?? '').startsWith('audio/')) {
+              speechReport(item, 'failed', 0)
+              speechFinish()
+              return
+            }
+            bytes = await res.blob()
+          } catch (error) {
             speechReport(item, 'failed', 0)
             speechFinish()
             return
           }
-          bytes = await res.blob()
-        } catch (error) {
-          speechReport(item, 'failed', 0)
-          speechFinish()
-          return
+          url = URL.createObjectURL(bytes)
+          /* Only clips that belong to a message are worth keeping: a `mps_speak`
+             sentence has no id to ask for twice. */
+          if (item.messageId !== undefined && item.messageId !== null) speechClipPut(cacheKey, url)
         }
-        const url = URL.createObjectURL(bytes)
+        const keepUrl = url === cachedUrl
         const audio = new Audio(url)
         speech.current = item
         speech.audio = audio
@@ -3076,12 +3153,12 @@ window.__ModuleLoader__.load({
         audio.onended = () => {
           const playedMs = Math.max(0, Math.round(performance.now() - speech.startedAt))
           speechReport(item, 'played', playedMs)
-          URL.revokeObjectURL(url)
+          if (!keepUrl) URL.revokeObjectURL(url)
           speechFinish()
         }
         audio.onerror = () => {
           speechReport(item, 'failed', 0)
-          URL.revokeObjectURL(url)
+          if (!keepUrl) URL.revokeObjectURL(url)
           speechFinish()
         }
         if (speech.analyser) speechStartSampling()
@@ -3089,7 +3166,7 @@ window.__ModuleLoader__.load({
           /* Autoplay policy: a page that has not been clicked cannot start audio.
              Report it instead of silently dropping the sentence. */
           speechReport(item, 'failed', 0)
-          URL.revokeObjectURL(url)
+          if (!keepUrl) URL.revokeObjectURL(url)
           speechFinish()
         }
       }
@@ -3131,6 +3208,117 @@ window.__ModuleLoader__.load({
         if (speech.pollTimer !== 0) { clearTimeout(speech.pollTimer); speech.pollTimer = 0 }
       }
 
+      /* ── the clip cache (3.21.3) ──────────────────────────────────────────
+         "我点播放的时候太慢了" is the synthesis round trip, not the decode: the
+         click used to travel to the Host, wait for the provider, and only then
+         start audio. A clip that has been synthesized once is now kept in memory
+         — keyed by message + voice + model — so the second play starts at once.
+
+         It never touches disk: one mp3 per answer grows without bound, and
+         `speech.json` is configuration, not a cache. */
+      const SPEECH_CLIP_LIMIT = 8
+      const speechClipGet = (key) => {
+        if (!speech.clipCache.has(key)) return undefined
+        const url = speech.clipCache.get(key)
+        /* Re-insert so the oldest key is always first: Map keeps insertion order,
+           which is all an LRU of eight needs. */
+        speech.clipCache.delete(key)
+        speech.clipCache.set(key, url)
+        return url
+      }
+      const speechClipPut = (key, url) => {
+        if (speech.clipCache.has(key)) { const old = speech.clipCache.get(key); if (old !== url) URL.revokeObjectURL(old) }
+        for (const gone of speechClipStore(speech.clipCache, key, url, SPEECH_CLIP_LIMIT)) {
+          if (typeof gone === 'string') URL.revokeObjectURL(gone)
+        }
+      }
+      const speechClipKeyOf = (messageId, voice) => speechCacheKey(messageId, voice, speech.config?.model)
+
+      /** Make one clip ahead of time so the button finds it already made. */
+      const speechWarm = (item) => {
+        if (!item || typeof item.text !== 'string' || item.text.trim() === '') return
+        const key = speechClipKeyOf(item.messageId, item.voice)
+        if (key === '\u0000\u0000\u0000' || speech.clipCache.has(key) || speech.warming.has(key)) return
+        speech.warming.add(key)
+        void (async () => {
+          try {
+            const res = await fetch(SPEECH_BASE + 'synthesize', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ text: item.text, voice: item.voice }),
+              cache: 'no-store',
+            })
+            if (!res.ok || !(res.headers.get('content-type') ?? '').startsWith('audio/')) return
+            const blob = await res.blob()
+            speechClipPut(key, URL.createObjectURL(blob))
+          } catch (error) { /* a warm-up that fails costs nothing but the next round trip */ }
+          finally { speech.warming.delete(key) }
+        })()
+      }
+
+      /* ── auto-read, from outside the Session (3.21.3) ─────────────────────
+         The component that used to carry this only mounts while its Session is
+         open, so a page sitting on the Session list never spoke — which is the
+         opposite of the design intent. The driver lives here instead: every
+         1.5 s it asks the Host what was answered since `sinceTs`, the Host
+         filters (speech on, not muted, Session is hot), and the newest answer
+         is the only one played. Everything older is backlog and is dropped —
+         `sinceTs` jumps to the newest one immediately, so a page that was
+         closed for an hour says one sentence, not sixty. */
+      const speechNewStart = () => {
+        if (speech.nowTimer !== 0) return
+        if (speech.config?.enabled !== true) return
+        if (speech.sinceTs === 0) speech.sinceTs = Date.now()
+        const tick = async () => {
+          if (speech.config?.enabled !== true) { speech.nowTimer = 0; return }
+          speech.nowTimer = setTimeout(tick, 1500)
+          try {
+            const config = speech.config
+            if (config === null || config.autoPlay !== true) return
+            const count = typeof config.hotCount === 'number' ? config.hotCount : 7
+            const minutes = typeof config.hotMinutes === 'number' ? config.hotMinutes : 30
+            const body = await speechFetch(`new?since=${Math.floor(speech.sinceTs)}&hotCount=${count}&hotMinutes=${minutes}`)
+            if (!body || body.ok !== true || !Array.isArray(body.items) || body.items.length === 0) return
+            const newest = speechNewestOf(body.items)
+            if (newest === undefined) return
+            if (typeof newest.at === 'number' && newest.at > speech.sinceTs) speech.sinceTs = newest.at
+            if (speechIsMuted(newest.sessionId)) return
+            if (speech.current !== null && speech.current.messageId === newest.messageId) return
+            if (autoSpoken.has(newest.messageId)) return
+            autoSpoken.add(newest.messageId)
+            const text = typeof newest.text === 'string' && newest.text !== ''
+              ? speechPickShortReport(newest.text, config.maxChars ?? 300)
+              : await speechTextFor(newest.sessionId, newest.messageId)
+            if (text === '') return
+            const item = { text, voice: undefined, sessionId: newest.sessionId, messageId: newest.messageId }
+            /* Warm the cache under the same key the button will ask for, so a
+               click during or after playback of this very answer is instant. */
+            speechWarm(item)
+            speechEnqueue({ ...item, priority: priorityOf('auto'), source: 'auto' })
+          } catch (error) { /* Host down: keep polling quietly */ }
+        }
+        speech.nowTimer = setTimeout(tick, 1500)
+      }
+      const speechNewStop = () => {
+        if (speech.nowTimer !== 0) { clearTimeout(speech.nowTimer); speech.nowTimer = 0 }
+      }
+
+      /* The play button's slot hands over a message id and nothing else, so the
+         Session is looked up from the ledger index on the Host. One line of diag
+         per click is what makes this diagnosable from the browser side. */
+      const speechResolveSession = async (messageId) => {
+        if (messageId === undefined || messageId === null) return ''
+        try {
+          const body = await speechFetch(`owner?message=${encodeURIComponent(String(messageId))}`)
+          const ok = Boolean(body && body.ok === true && typeof body.sessionId === 'string' && body.sessionId !== '')
+          diag('speech-session-resolved', { ok: ok ? '1' : '0', message: String(messageId) })
+          return ok ? body.sessionId : ''
+        } catch (error) {
+          diag('speech-session-resolved', { ok: '0', message: String(messageId), msg: String((error && error.message) || error) })
+          return ''
+        }
+      }
+
       /** Which session is this, for the mute menu and the hotness check. */
       const speechSessionOf = (props) => {
         const id = props && (props.sessionId ?? props.session?.id ?? props.sessionIdValue)
@@ -3154,22 +3342,41 @@ window.__ModuleLoader__.load({
         } catch (error) { /* the local set still applies for this page */ }
       }
 
-      const SpeechIcon = () => e('svg', {
-        viewBox: '0 0 16 16', width: 14, height: 14, fill: 'none',
-        stroke: 'currentColor', 'stroke-width': 1.3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
-        'aria-hidden': 'true',
-      },
-        e('path', { d: 'M4 6.5v3a1 1 0 0 0 1 1h1.2L9 13V3L6.2 5.5H5a1 1 0 0 0-1 1Z' }),
-        e('path', { d: 'M11 6a3 3 0 0 1 0 4' }),
-        e('path', { d: 'M12.6 4.4a5 3.4 0 0 1 0 7.2' }))
+      /* Five volume bars, drawn here rather than pasted from anywhere: same 16×16
+         box as everything else in the action row, and the playing state below
+         reuses the very same coordinates so the button does not jump when it
+         starts speaking (the first cut animated a taller set of bars and the
+         icon grew 70% on click). */
+      const SPEECH_BARS = [
+        { x: 1.7, y: 5.5, h: 5 },
+        { x: 4.4, y: 3.9, h: 8.2 },
+        { x: 7.1, y: 2.4, h: 11.2 },
+        { x: 9.8, y: 4.5, h: 7 },
+        { x: 12.5, y: 5.9, h: 4.2 },
+      ]
+      const waveBars = () => SPEECH_BARS.map((bar) => e('rect', {
+        key: bar.x, x: bar.x, y: bar.y, width: 1.4, height: bar.h, rx: 0.7,
+      }))
+      /* Idle: the same bars as round-capped strokes. Playing: filled bars that
+         breathe in place (`mzs-speech-wave`), never taller than the idle ones. */
+      const SpeechIcon = (playing) => (playing
+        ? e('svg', {
+          className: 'mzs-wave', viewBox: '0 0 16 16', width: 15, height: 15,
+          fill: 'currentColor', 'aria-hidden': 'true',
+        }, waveBars())
+        : e('svg', {
+          viewBox: '0 0 16 16', width: 15, height: 15, fill: 'none',
+          stroke: 'currentColor', 'stroke-width': 1.4, 'stroke-linecap': 'round',
+          'aria-hidden': 'true',
+        }, e('path', { d: 'M2.4 6.2v3.6M5.1 4.6v6.8M7.8 3.1v9.8M10.5 5.2v5.6M13.2 6.6v2.8' })))
 
       /* The play button. It sits in the assistant action row, which hands over a
          `messageId` and nothing else — the sentence itself is read back from the
          Session's ledger through the Host, so what is spoken is the message that
          was actually recorded, not a field of some node shape we guessed at.
-         The same component carries auto-play: an answer is queued unasked only
-         when the Session is hot, speech is on, auto-play is on and nobody muted
-         this Session. */
+         3.21.3 moved auto-play out of this component: it only mounts while its
+         Session is open, so a page on the Session list never spoke. The driver
+         is `speechNewStart()` below; the button is just a button. */
       const autoSpoken = new Set()
       const SpeechAction = (props) => {
         const messageId = props && props.messageId
@@ -3179,36 +3386,25 @@ window.__ModuleLoader__.load({
         React.useEffect(() => speechSubscribe(() => {
           setOn(speech.current !== null && speech.current.messageId === messageId)
         }), [messageId])
+        /* A click has to look alive at once: the spinner is the feedback while the
+           Session is being resolved and the sentence read. When the clip is
+           already in memory this whole path is a Map lookup. */
         const click = () => {
           setBusy(true)
           void (async () => {
-            const text = await speechTextFor(sessionId, messageId)
-            if (text !== '') {
-              speechEnqueue({ text, voice: undefined, priority: priorityOf('button'), source: 'button', sessionId, messageId })
+            try {
+              const target = speechSessionOf(props) || await speechResolveSession(messageId)
+              const text = await speechTextFor(target, messageId)
+              if (text !== '') {
+                const item = { text, voice: undefined, sessionId: target, messageId }
+                speechWarm(item)
+                speechEnqueue({ ...item, priority: priorityOf('button'), source: 'button' })
+              }
+            } finally {
+              setTimeout(() => setBusy(false), 400)
             }
-            setTimeout(() => setBusy(false), 600)
           })()
         }
-        React.useEffect(() => {
-          if (messageId === undefined || autoSpoken.has(messageId)) return
-          const config = speech.config
-          if (!config || config.autoPlay !== true || config.enabled !== true) return
-          if (speechIsMuted(sessionId)) return
-          void (async () => {
-            if (await speechHotFor(sessionId, config) !== true) return
-            if (autoSpoken.has(messageId)) return
-            const text = await speechTextFor(sessionId, messageId)
-            if (text === '') return
-            autoSpoken.add(messageId)
-            speechEnqueue({
-              text: speechPickShortReport(text, config.maxChars ?? 300),
-              priority: priorityOf('auto'),
-              source: 'auto',
-              sessionId,
-              messageId,
-            })
-          })()
-        }, [messageId, sessionId])
         return e('button', {
           type: 'button',
           className: `mzs-speech${on ? ' is-playing' : ''}`,
@@ -3216,7 +3412,7 @@ window.__ModuleLoader__.load({
           'aria-label': '朗读这条消息',
           disabled: busy,
           onClick: click,
-        }, SpeechIcon())
+        }, busy ? e('span', { className: 'mzs-speech-spin', 'aria-hidden': 'true' }) : SpeechIcon(on))
       }
 
       /* The sentence is read from the Session's own ledger by the Host, not from
@@ -3232,19 +3428,6 @@ window.__ModuleLoader__.load({
         } catch (error) { return '' }
       }
 
-      /* Whether this Session is hot is a ledger question too: the Host counts the
-         last `hotCount` user messages and says whether one of them came from a
-         person. The browser only needs the verdict. */
-      const speechHotFor = async (sessionId, config) => {
-        if (typeof sessionId !== 'string' || sessionId === '') return false
-        try {
-          const count = typeof config?.hotCount === 'number' ? config.hotCount : 7
-          const minutes = typeof config?.hotMinutes === 'number' ? config.hotMinutes : 30
-          const body = await speechFetch(`hot?session=${encodeURIComponent(sessionId)}&hotCount=${count}&hotMinutes=${minutes}`)
-          return body != null && body.hot === true
-        } catch (error) { return false }
-      }
-
       /* The `…` menu line: mute / unmute auto-play for one Session. It only ever
          touches auto-play — a clip the user asked for by hand still speaks. */
       const installSpeechMenu = () => {
@@ -3253,28 +3436,33 @@ window.__ModuleLoader__.load({
            is guarded: a missing menu provider loses the mute line, nothing else. */
         let menus
         try { menus = ctx && ctx.contextMenus } catch (error) { menus = null }
-        if (!menus || typeof menus.register !== 'function' || speechMenuDispose) return
+        if (!menus || typeof menus.register !== 'function' || speechMenuDispose.length > 0) return
+        /* Two targets, because the line is worth reaching from wherever the user
+           right-clicks. `sessionHeader` is the `…` button at the top of an open
+           Session — the menu dsh-meru puts 复制/下载/更新 into; `session` is the
+           row in the Session list. 3.21.2 registered `session` only, so the line
+           never showed up in the header menu the user was actually opening. */
+        const item = {
+          resolve: (target) => {
+            const sessionId = target && target.sessionId ? String(target.sessionId) : ''
+            if (sessionId === '') return []
+            const muted = speechIsMuted(sessionId)
+            return [{
+              id: 'dsh-zhou-speech-mute-toggle',
+              label: muted ? '取消静音（恢复自动朗读）' : '静音自动朗读',
+              run: () => { void speechSetMuted(sessionId, !muted) },
+            }]
+          },
+        }
         try {
-          speechMenuDispose = menus.register({
-            id: 'dsh-zhou-speech-mute',
-            target: 'session',
-            order: 900,
-            resolve: (target) => {
-              const sessionId = target && target.sessionId ? String(target.sessionId) : ''
-              if (sessionId === '') return []
-              const muted = speechIsMuted(sessionId)
-              return [{
-                id: 'dsh-zhou-speech-mute-toggle',
-                label: muted ? '取消静音（恢复自动朗读）' : '静音自动朗读',
-                run: () => { void speechSetMuted(sessionId, !muted) },
-              }]
-            },
-          })
+          for (const target of ['sessionHeader', 'session']) {
+            const dispose = menus.register(Object.assign({ id: `dsh-zhou-speech-mute-${target}`, target, order: 900 }, item))
+            if (typeof dispose === 'function') speechMenuDispose.push(dispose)
+          }
         } catch (error) { diag('speech-menu-failed', { msg: String((error && error.message) || error) }) }
       }
       const dropSpeechMenu = () => {
-        if (typeof speechMenuDispose === 'function') { try { speechMenuDispose() } catch (error) {} }
-        speechMenuDispose = undefined
+        for (const dispose of speechMenuDispose.splice(0)) { try { dispose() } catch (error) {} }
       }
 
       const installSpeechStyles = () => {
@@ -3356,11 +3544,11 @@ window.__ModuleLoader__.load({
         if (enabled) {
           installStyles(); installTasksStyles(); installTempStyles(); mountSeats()
           installSpeechStyles(); installSpeechMenu(); void speechLoadConfig()
-        .then(() => speechPollStart())
+        .then(() => { speechPollStart(); speechNewStart() })
         .catch(() => {})
         } else {
           dropSeats(); dropStyles(); dropTasksStyles(); dropTempStyles()
-          dropSpeechStyles(); dropSpeechMenu(); speechPollStop()
+          dropSpeechStyles(); dropSpeechMenu(); speechPollStop(); speechNewStop()
         }
       }
 

@@ -1,7 +1,7 @@
 // Full-suite runner: every test file as its own node process, four at a time, 180 s cap each.
 // A file is bad when it exits non-zero, times out, or prints a `not ok` line.
 import { spawn } from 'node:child_process'
-import { readdirSync, readFileSync, appendFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, openSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
@@ -24,14 +24,22 @@ const shards = Array.from({ length: SHARDS }, () => [])
 files.forEach((file, index) => shards[index % SHARDS].push(file))
 
 const runOne = (file) => new Promise((resolve) => {
-  const child = spawn(process.execPath, [file], { stdio: ['ignore', 'pipe', 'pipe'] })
-  let out = ''
-  const timer = setTimeout(() => { out += '\nTIMEOUT\n'; child.kill('SIGKILL') }, LIMIT_MS)
-  child.stdout.on('data', (chunk) => { out += chunk })
-  child.stderr.on('data', (chunk) => { out += chunk })
+  // Redirect to a file descriptor, not a pipe: under the Windows sandbox a piped
+  // stdio spawn fails with EPERM, and a pipe would also make a chatty test hold
+  // the whole shard's memory.
+  const outFile = join(tmpdir(), `zhou-one-${process.pid}-${Math.random().toString(16).slice(2)}.log`)
+  const fd = openSync(outFile, 'w')
+  const child = spawn(process.execPath, [file], { stdio: ['ignore', fd, fd] })
+  let timedOut = false
+  const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL') }, LIMIT_MS)
   child.on('close', (code) => {
     clearTimeout(timer)
-    const bad = code !== 0 || /^not ok /m.test(out) || out.includes('TIMEOUT')
+    closeSync(fd)
+    let out = ''
+    try { out = readFileSync(outFile, 'utf8') } catch (error) { out = '' }
+    try { unlinkSync(outFile) } catch (error) { /* already gone */ }
+    if (timedOut) out += '\nTIMEOUT\n'
+    const bad = code !== 0 || /^not ok /m.test(out) || timedOut
     resolve({ file, bad, out })
   })
 })

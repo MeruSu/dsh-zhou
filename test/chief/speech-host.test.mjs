@@ -7,10 +7,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { zstdCompressSync } from 'node:zlib'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const host = await import(pathToFileURL(join(root, 'speak-host.js')).href)
@@ -62,13 +63,15 @@ async function call(routes, path, body, url) {
   return res
 }
 
-test('the seven routes are registered and nothing else', () => {
+test('the nine routes are registered and nothing else', () => {
   const { routes } = mount()
   assert.deepEqual([...routes.keys()].sort(), [
     '/meru-speak/config',
     '/meru-speak/hot',
     '/meru-speak/message',
     '/meru-speak/mute',
+    '/meru-speak/new',
+    '/meru-speak/owner',
     '/meru-speak/pending',
     '/meru-speak/report',
     '/meru-speak/synthesize',
@@ -158,4 +161,69 @@ test('a request body over the limit is refused, not buffered forever', async () 
   const res = await call(routes, '/meru-speak/synthesize', big)
   assert.equal(res.status, 400)
   assert.equal(JSON.parse(res.body).code, 'E_SPEAK_TEXT')
+})
+
+
+/* 3.21.3: the two routes the global auto-read driver needs. The ledger here is a
+   real zstd frame — the index reads it the same way it reads a live Session. */
+function writeLedger(home, sessionId, events) {
+  const dir = join(home, 'sessions', '--C-work--', sessionId)
+  mkdirSync(dir, { recursive: true })
+  const text = events.map((event) => JSON.stringify(event)).join('\n') + '\n'
+  writeFileSync(join(dir, 'session.v4.jsonl.zstd'), zstdCompressSync(Buffer.from(text, 'utf8')))
+}
+
+test('3.21.3: new answers with the newest assistant message per Session, and only that', async () => {
+  const { routes, home } = mount()
+  const now = Date.now()
+  writeLedger(home, 'session-two', [
+    { type: 'user/message', seq: 1, time: now - 5000, data: { id: 'u-1', role: 'user', content: [{ type: 'text', text: '问一句' }], source: { kind: 'user' } } },
+    { type: 'assistant/message', seq: 2, time: now - 4000, data: { message: { id: 'a-1', role: 'assistant', content: [{ type: 'text', text: '第一句回答' }], source: { kind: 'model' } } } },
+    { type: 'assistant/message', seq: 3, time: now - 3000, data: { message: { id: 'a-2', role: 'assistant', content: [{ type: 'text', text: '第二句回答' }], source: { kind: 'model' } } } },
+  ])
+  const res = await call(routes, '/meru-speak/new', undefined, '/meru-speak/new?since=' + (now - 10000))
+  const body = JSON.parse(res.body)
+  assert.equal(res.status, 200)
+  assert.equal(body.ok, true)
+  assert.equal(body.enabled, true)
+  assert.equal(body.items.length, 1, 'one item per Session, not one per answer')
+  assert.equal(body.items[0].sessionId, 'session-two')
+  assert.equal(body.items[0].messageId, 'a-2')
+  assert.match(body.items[0].text, /第二句回答/)
+
+  const bad = await call(routes, '/meru-speak/new', undefined, '/meru-speak/new?since=nope')
+  assert.equal(bad.status, 400)
+  assert.equal(JSON.parse(bad.body).code, 'E_SPEAK_ARGS')
+})
+
+test('3.21.3: new spends nothing when speech is switched off', async () => {
+  const { routes, path } = mount()
+  writeFileSync(path, JSON.stringify({ ...speech.SPEECH_DEFAULTS, enabled: false, apiKey: 'sk-host-secret' }), 'utf8')
+  const res = await call(routes, '/meru-speak/new', undefined, '/meru-speak/new?since=0')
+  const body = JSON.parse(res.body)
+  assert.equal(body.ok, true)
+  assert.equal(body.enabled, false)
+  assert.deepEqual(body.items, [])
+})
+
+test('3.21.3: owner names the Session that holds a message, and says so when nobody does', async () => {
+  const { routes, home } = mount()
+  const now = Date.now()
+  writeLedger(home, 'session-owner', [
+    { type: 'user/message', seq: 1, time: now - 5000, data: { id: 'u-1', role: 'user', content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } } },
+    { type: 'assistant/message', seq: 2, time: now - 4000, data: { message: { id: 'a-owned', role: 'assistant', content: [{ type: 'text', text: '答' }], source: { kind: 'model' } } } },
+  ])
+  const found = await call(routes, '/meru-speak/owner', undefined, '/meru-speak/owner?message=a-owned')
+  const foundBody = JSON.parse(found.body)
+  assert.equal(foundBody.ok, true)
+  assert.equal(foundBody.sessionId, 'session-owner')
+
+  const missing = await call(routes, '/meru-speak/owner', undefined, '/meru-speak/owner?message=nobody')
+  const missingBody = JSON.parse(missing.body)
+  assert.equal(missingBody.ok, false)
+  assert.equal(missingBody.sessionId, '')
+
+  const bad = await call(routes, '/meru-speak/owner')
+  assert.equal(bad.status, 400)
+  assert.equal(JSON.parse(bad.body).code, 'E_SPEAK_ARGS')
 })

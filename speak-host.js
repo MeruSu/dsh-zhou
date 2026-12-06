@@ -1,5 +1,5 @@
 /**
- * `/meru-speak/*` — the seven routes the browser half needs.
+ * `/meru-speak/*` — the nine routes the browser half needs.
  *
  * The Host owns the key, the network and the transcript; the browser owns the
  * queue, the priorities and the interrupt protocol. That split is why these
@@ -17,6 +17,7 @@
 
 import { sharedSpeechRuntime } from './lib/chief/speech-runtime.js';
 import { readSessionMessages, assistantTextById, hotnessOf } from './lib/chief/transcript.js';
+import { createSessionIndex } from './lib/chief/session-index.js';
 
 // `sharedSpeechRuntime` is the module-level singleton, so the same runtime that
 // `mps_speak` enqueues into is the one these routes drain. Importing it here is
@@ -37,6 +38,19 @@ const BODY_LIMIT = 16 * 1024;
 function homeOf() {
   const home = process.env.DSH_HOME;
   return typeof home === 'string' && home !== '' ? home : '';
+}
+
+/**
+ * One ledger index per process. `mps_speak`'s auto-read and the play button's
+ * owner lookup share it, so the second question about a Session costs nothing.
+ */
+let sharedIndex;
+function indexOf() {
+  if (sharedIndex !== undefined && sharedIndex.home === homeOf()) return sharedIndex.index;
+  const home = homeOf();
+  const index = createSessionIndex({ home: () => home });
+  sharedIndex = { home, index };
+  return index;
 }
 
 function queryOf(req) {
@@ -150,6 +164,85 @@ export function apply(ctx) {
       }
     },
   }), 'speak-host: hot')
+
+  // `new`: what did any Session answer since <ts>?
+  //
+  // Auto-read cannot live on the message component any more: that component only
+  // mounts while its Session is open, so a page sitting on the Session list never
+  // spoke. The browser now polls this route on a timer and plays the newest
+  // answer only — a machine that was closed for an hour gets one sentence, not
+  // an hour of backlog. Filtering (speech on, not muted, Session is hot) happens
+  // here, where the ledger and the configuration both are.
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: '/meru-speak/new',
+    handler: async (req, res) => {
+      try {
+        const query = queryOf(req);
+        const raw = query.get('since');
+        const since = raw === null || raw === '' ? 0 : Number(raw);
+        if (Number.isFinite(since) !== true || since < 0) {
+          json(res, 400, { ok: false, code: 'E_SPEAK_ARGS', items: [], message: 'since must be epoch milliseconds' });
+          return;
+        }
+        const home = homeOf();
+        if (home === '') {
+          json(res, 200, { ok: false, code: 'E_SPEAK_CONFIG', items: [] });
+          return;
+        }
+        const config = runtimeOf().publicConfig();
+        if (config.enabled !== true) {
+          json(res, 200, { ok: true, enabled: false, items: [], now: Date.now() });
+          return;
+        }
+        const count = Number(query.get('hotCount'));
+        const minutes = Number(query.get('hotMinutes'));
+        const items = indexOf().newestSince(since, {
+          now: Date.now(),
+          hotCount: Number.isFinite(count) && count >= 1 ? count : undefined,
+          hotMinutes: Number.isFinite(minutes) && minutes >= 1 ? minutes : undefined,
+          muted: Array.isArray(config.mutedSessions) ? config.mutedSessions : [],
+        });
+        json(res, 200, { ok: true, enabled: true, items, now: Date.now() });
+      } catch (error) {
+        json(res, 200, { ok: false, code: 'E_SPEAK_NEW', items: [], message: String(error?.message ?? error) });
+      }
+    },
+  }), 'speak-host: new')
+
+  // `owner`: which Session does this assistant message belong to?
+  //
+  // The play button's slot hands over a `messageId` and nothing else, and the
+  // slot's props are not a contract we can extend. So the Host answers "whose is
+  // this?" from the ledger index — newest ledger first, stop at the first hit.
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: '/meru-speak/owner',
+    handler: async (req, res) => {
+      try {
+        const query = queryOf(req);
+        const messageId = query.get('message') ?? '';
+        if (messageId === '') {
+          json(res, 400, { ok: false, code: 'E_SPEAK_ARGS', sessionId: '', message: 'message is required' });
+          return;
+        }
+        const home = homeOf();
+        if (home === '') {
+          json(res, 200, { ok: false, code: 'E_SPEAK_CONFIG', sessionId: '' });
+          return;
+        }
+        const verdict = indexOf().ownerOf(messageId);
+        json(res, 200, {
+          ok: verdict.sessionId !== '',
+          sessionId: verdict.sessionId,
+          scanned: verdict.scanned,
+          cached: verdict.cached,
+        });
+      } catch (error) {
+        json(res, 200, { ok: false, code: 'E_SPEAK_OWNER', sessionId: '', message: String(error?.message ?? error) });
+      }
+    },
+  }), 'speak-host: owner')
 
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',

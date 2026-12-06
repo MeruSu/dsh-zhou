@@ -1,3 +1,17 @@
+## 3.21.3 — 2026-12-06
+### 自动朗读挪出消息组件、播放键先给反馈、胶囊式缓存
+
+用户两条原话：「自动播放在会话外是无效的，进到会话里才开始播放，并且如果有积压也应该只播放最新一条」「我点播放的时候太慢了，人家那个一点就播放了，我们这个得等好几秒」。
+
+三件：
+
+1. **自动朗读不再挂在消息组件上。** 原来写在 `SpeechAction` 的 `useEffect` 里，消息组件不挂载就不播——这就是「会话外无效」的根因。现在由客户端一个全局驱动每 1.5 s 问宿主 `GET /meru-speak/new?since=`，宿主按账本过滤（开关、静音、`hotnessOf` 判真人），浏览器只播**最新一条**，其余算积压不补播，并把 `since` 立刻推到最后一条。
+2. **点播放键先给反馈，再出声。** 内存合成缓存（键 `messageId + voice + model`，LRU 8，不落盘、不写 `speech.json`）：新消息一到就预合成进缓存，命中直接播；没命中时按钮立刻转圈，不再静默数秒。播放键 24px、`opacity:.85`。
+3. **播放键自己找会话。** 槽位 `conversation.chat.assistant-actions` 只给 `messageId`，没有 sessionId。新增 `GET /meru-speak/owner?message=`（`lib/chief/session-index.js` 按账本 mtime 倒序扫，命中即停，进程内缓存），客户端解析结果写一行 diag：`stage=speech-session-resolved&ok=1&message=<id>`。
+4. **图标重画成五根音量条。** 静图与本仓 `design/speech-icon.html` 里的 A 案一致（16×16 坐标，15×15 呈现，`stroke-width 1.4` 圆头线，没有右上角角标）；播放态用**同一套坐标**画成 1.4 宽的圆头矩，就地 `scaleY` 呼吸，停下时与静图逐像素一致——第一版播放态另画了 16px 高的条，点下去图标会凭空长高一截。`prefers-reduced-motion` 时不呼吸。
+
+测试：`session-index.test.mjs` 8 条、`speech-host.test.mjs` 11 条（含两条新路由）、`speech-client.test.mjs` 12 条（含「缓存先于网络」「驱动必须全局」的源码守卫）。三条反证都先打红再还原：只播最新改成全播（`newestOf` 返回整表 → 1 红）、断掉缓存读路径 → 1 红、`owner` 恒空 → 1 红。
+
 ## 3.21.2 — 2026-12-06
 ### 修：小米 TTS 只认 assistant 角色，`role: 'user'` 被 400 拒
 
