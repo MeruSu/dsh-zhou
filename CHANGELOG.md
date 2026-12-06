@@ -1,3 +1,13 @@
+## 3.21.1 — 2026-12-06
+### 修：3.21.0 装上以后 token 统计没了、静音菜单没长出来
+
+根因一条：`package.json` 的 `dsh.client.inject` 是空的，而客户端半边要读 `ctx.contextMenus`。内核在没 inject 的情况下**读这个属性就抛**（`cannot get property "contextMenus" without inject`），抛在 `installSpeechMenu()` 里，把 `apply()` 整个带停——静音菜单没有，同一轮 `apply()` 之后的组件也没装完，用户那边看到的就是「语音挂了、token 统计也丢了」。
+
+- `dsh.client.inject` 声明 `@deepseek-ai/dsh-client-ui-context-menu`（与 `dsh-meru` 0.5.0 同一写法）。
+- 读取本身也包了 `try{}`：菜单提供方缺失只损失那一行静音项，不再连累 `apply()` 的其余部分。
+- 播放键回到规格：`id: 'dsh-zhou.speak'`、`order: 30`（原来 60），落在点赞（10）与第三方 TTS 按钮（20）之后，不挤。
+- 新增 `test/manifest-inject.test.mjs`（2 条）：钉住 inject 声明，并扫描 `client.js`，任何裸读 `ctx.contextMenus` 都算红。
+
 ## 3.21.0 — 2026-12-06
 ### 语音：`mps_speak` + 每条回答的播放键 + 热会话自动朗读
 

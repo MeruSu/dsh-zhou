@@ -3248,7 +3248,11 @@ window.__ModuleLoader__.load({
       /* The `…` menu line: mute / unmute auto-play for one Session. It only ever
          touches auto-play — a clip the user asked for by hand still speaks. */
       const installSpeechMenu = () => {
-        const menus = ctx && ctx.contextMenus
+        /* Reading ctx.contextMenus throws outright when the package is not injected
+           ("cannot get property 'contextMenus' without inject"), so the read itself
+           is guarded: a missing menu provider loses the mute line, nothing else. */
+        let menus
+        try { menus = ctx && ctx.contextMenus } catch (error) { menus = null }
         if (!menus || typeof menus.register !== 'function' || speechMenuDispose) return
         try {
           speechMenuDispose = menus.register({

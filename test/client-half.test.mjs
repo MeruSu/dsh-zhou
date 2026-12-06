@@ -24,7 +24,10 @@ const core = readFileSync(join(root, 'lib', 'chief', 'core.js'), 'utf8');
 test('the manifest declares the browser half', () => {
   assert.equal(manifest.dsh.client.platform, 'web');
   assert.equal(manifest.dsh.client.immediately, true);
-  assert.deepEqual(manifest.dsh.client.inject, []);
+  /* 3.21.1: this used to assert `[]`. The client half reads ctx.contextMenus for the
+     speech mute line, and the kernel throws that property when it is not injected —
+     which took the whole apply() down with it. The list is a contract, not a formality. */
+  assert.deepEqual(manifest.dsh.client.inject, ['@deepseek-ai/dsh-client-ui-context-menu']);
   assert.equal(manifest.dsh.manifestVersion, 1);
 });
 
