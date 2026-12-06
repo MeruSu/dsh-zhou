@@ -263,32 +263,59 @@ test('textFromEntries reads the sentence the user pointed at, and only its text 
 test('the play button animates on the click and never shows a spinner', () => {
   const source = readFileSync(join(root, 'client.js'), 'utf8')
   assert.ok(!source.includes("className: 'mzs-speech-spin'"), 'the spinner must not be rendered any more')
-  assert.ok(source.includes('SpeechIcon(on || busy)'), 'the idle icon must become the moving bars while pending')
-  assert.ok(source.includes("(on || busy) ? ' is-playing' : ''"), 'the playing style must cover the pending state')
-  // 声音真开始后就交给 on，挂起的标志收手；8 秒只是“一次点击彻底没出声”的兜底。
-  assert.ok(source.includes('if (on) setBusy(false)'), 'once audio plays, pending must clear')
+  assert.ok(source.includes('SpeechIcon(state !== \'idle\')'), 'the idle icon must become the moving bars while pending or playing')
+  assert.ok(source.includes("state === 'idle' ? '' : ' is-playing'"), 'the moving style must cover the pending state')
+  /* 3.21.9：等待态是共享的 `speech.pending`，不是每个按钮自己的 busy 布尔。
+     各管各的标志时，被抢占的按钮会一直亮着，看起来像“所有消息都在播放”。 */
+  assert.ok(source.includes("speech.pending === messageId"), 'the pending state must be read from the one shared player')
+  assert.ok(!source.includes('setBusy('), 'no per-button busy flag may come back')
 })
 
 test('a click cuts at once instead of waiting for the 2 s window', () => {
   const source = readFileSync(join(root, 'client.js'), 'utf8')
   const enqueue = source.slice(source.indexOf('const speechEnqueue = (entry) =>'), source.indexOf('const speechWatchPreemption'))
   assert.ok(enqueue.includes("item.source === 'button'"), 'the click must be recognised at enqueue time')
-  assert.ok(enqueue.includes("speechPreempt('cut')"), 'a click cuts, it does not fade out over the window')
-  assert.ok(enqueue.indexOf("speechPreempt('cut')") < enqueue.indexOf('speechWatchPreemption(true)'), 'the cut happens before the waiting path')
+  assert.ok(enqueue.includes('speechStopCurrent()'), 'a click stops whatever is playing, streamed or not')
+  assert.ok(enqueue.indexOf('speechStopCurrent()') < enqueue.indexOf('speechWatchPreemption(true)'), 'the stop happens before the waiting path')
   /* 点自己那条＝停：同一个键按下去如果只是从头重播，用户就没有办法让它安静。 */
-  const action = source.slice(source.indexOf('const click = () => {'), source.indexOf('return e(\'button\''))
+  const action = source.slice(source.indexOf('const click = () => {'), source.indexOf("return e('button'"))
   assert.ok(action.includes('speech.current.messageId === messageId'), 'the same button must act as a stop')
-  assert.ok(action.indexOf('speechPreempt(\'cut\')') < action.indexOf('void (async'), 'the stop happens before any lookup')
+  assert.ok(action.indexOf('speechStopCurrent()') < action.indexOf('void (async'), 'the stop happens before any lookup')
 })
 
 test('a click streams the sentence instead of waiting for one whole clip', () => {
   const source = readFileSync(join(root, 'client.js'), 'utf8')
   const play = source.slice(source.indexOf('const speechPlay = async (item) =>'), source.indexOf('const speechPump = async'))
-  assert.ok(play.includes('await speechPlayStream(item)'), 'streaming must be tried first')
-  assert.ok(play.indexOf('await speechPlayStream(item)') < play.indexOf("SPEECH_BASE + 'synthesize'"), 'the whole-clip route is the fallback, not the path')
+  assert.ok(play.includes('await speechPlayStream(item, token)'), 'streaming must be tried first')
+  assert.ok(play.indexOf('await speechPlayStream(item, token)') < play.indexOf("SPEECH_BASE + 'synthesize'"), 'the whole-clip route is the fallback, not the path')
   assert.ok(!source.includes('speechWarm('), 'a click must not pay for a second full synthesis')
   assert.ok(source.includes("SPEECH_BASE + 'stream'"), 'the browser must talk to the streaming route')
   assert.ok(source.includes('const SPEECH_PCM_RATE = 24000'), 'PCM scheduling rate must match what the provider sends')
   assert.ok(source.includes('createBufferSource'), 'chunks must be scheduled on one AudioContext, back to back')
+})
+
+/* 3.21.9：只有一个声音。用户连点三条消息时，被切掉的那条曾经在流里刚断开就
+   走“整段 mp3”的回退，于是自己又活过来，和新点的那条一起说 —— 听上去就是
+   “切了几次就不行了”。台词 `token` 是这一句的身份，丢了身份的播放只能退场。 */
+test('a cut sentence never comes back through the whole-clip fallback', () => {
+  const source = readFileSync(join(root, 'client.js'), 'utf8')
+  const stream = source.slice(source.indexOf('const speechPlayStream = async'), source.indexOf('const speechPlay = async'))
+  assert.ok(stream.includes("if (abort.signal.aborted || speech.token !== token) return 'aborted'"), 'an aborted stream reports itself as aborted')
+  assert.ok(stream.includes("if (speech.token !== token || abort.signal.aborted) return 'aborted'"), 'so does one that lost ownership while its buffers played')
+  const play = source.slice(source.indexOf('const speechPlay = async'), source.indexOf('const speechPump = async'))
+  assert.ok(play.includes("if (streamed === 'played' || streamed === 'aborted') return"), 'an aborted stream must not fall through to the mp3 route')
+  const fallback = play.slice(play.indexOf("SPEECH_BASE + 'synthesize'"))
+  assert.ok(fallback.includes('if (speech.token !== token) return'), 'a stale play must not fetch or start a clip')
+  assert.ok(play.indexOf('if (speech.token !== token)') < play.indexOf('const audio = new Audio(url)'), 'ownership is checked before an <audio> is created')
+})
+
+test('the stop is real for both kinds of playback', () => {
+  const source = readFileSync(join(root, 'client.js'), 'utf8')
+  const stop = source.slice(source.indexOf('const speechStopCurrent = '), source.indexOf('const speechPendingSet = '))
+  assert.ok(stop.includes('speech.token += 1'), 'stopping takes ownership away from the play in flight')
+  assert.ok(stop.includes('speech.pcmStop()'), 'scheduled PCM must be silenced')
+  assert.ok(stop.includes('audio.pause()'), 'a whole clip must be paused')
+  assert.ok(stop.includes("speechReport(current, 'interrupted'"), 'a cut sentence is reported as interrupted, not played')
+  assert.ok(source.includes('speechPendingClear(messageId)'), 'a failed click must clear its own pending state')
 })
 

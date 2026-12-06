@@ -2960,6 +2960,16 @@ function speechCacheKey(messageId, voice, model) {
         sinceTs: 0,
         clipCache: new Map(),
         warming: new Set(),
+        /* 3.21.9 — one player, one owner. `token` makes a stale play (one that was
+           preempted while it was still awaiting the network) a no-op instead of a
+           second voice; `pending` says which button is waiting for its sentence so
+           the row shows "loading" for exactly that button and nothing else. */
+        token: 0,
+        pending: '',
+        pcm: null,
+        pcmStop: null,
+        pcmAbort: null,
+        pcmSources: [],
         listeners: new Set(),
         seq: 0,
       }
@@ -3057,24 +3067,62 @@ function speechCacheKey(messageId, voice, model) {
            silence valley or after the window runs out.
 
            A click is different: the user pressed play on a specific message, so
-           that sentence wins immediately — even over another click, which used
-           to queue behind the playing one and looked like the button did
-           nothing. */
-        if (speech.current && canInterrupt(speech.current.priority, item.priority, item.source)) {
-          if (item.source === 'button') {
-            speech.preempt = null
-            speechPreempt('cut')
-          } else {
-            if (!speech.preempt || item.priority < speech.preempt.priority) {
-              speech.preempt = { askedAt: performance.now(), priority: item.priority, seq: item.seq }
-            }
-            const windowMs = speech.config?.interruptWindowMs ?? 2000
-            setTimeout(() => speechWatchPreemption(true), Math.max(0, windowMs))
+           that sentence wins at once — even over another click. It is a hard
+           stop, not a negotiation: a streamed clip and an <audio> clip both go
+           silent here, so two sentences can never be heard together. */
+        if (item.source === 'button') {
+          speechStopCurrent()
+          speech.pending = ''
+        } else if (speech.current && canInterrupt(speech.current.priority, item.priority, item.source)) {
+          if (!speech.preempt || item.priority < speech.preempt.priority) {
+            speech.preempt = { askedAt: performance.now(), priority: item.priority, seq: item.seq }
           }
+          const windowMs = speech.config?.interruptWindowMs ?? 2000
+          setTimeout(() => speechWatchPreemption(true), Math.max(0, windowMs))
         }
         speechNotify()
         void speechPump()
         return item
+      }
+
+      /* Silence whatever is playing, right now, and report it as interrupted.
+         Every playback path starts by calling this, so "only one voice" is a
+         property of the player and not something each caller has to remember. */
+      const speechStopCurrent = (options) => {
+        const report = !options || options.report !== false
+        const current = speech.current
+        speech.token += 1
+        if (current && report) {
+          const playedMs = Math.max(0, Math.round(performance.now() - speech.startedAt))
+          speechReport(current, 'interrupted', playedMs)
+        }
+        if (typeof speech.pcmStop === 'function') {
+          try { speech.pcmStop() } catch (error) { /* already stopped */ }
+        }
+        speech.pcmStop = null
+        speech.pcmSources = []
+        if (speech.audio) {
+          const audio = speech.audio
+          speech.audio = null
+          try { audio.onended = null; audio.onerror = null; audio.pause() } catch (error) { /* already gone */ }
+          try { audio.src = '' } catch (error) { /* already detached */ }
+        }
+        speechStopSampling()
+        speech.current = null
+        speech.preempt = null
+        speech.samples = []
+      }
+
+      /* "This button, and only this button, is waiting for its sentence." */
+      const speechPendingSet = (messageId) => {
+        speech.pending = messageId === undefined || messageId === null ? '' : messageId
+        speechNotify()
+      }
+
+      const speechPendingClear = (messageId) => {
+        if (speech.pending !== messageId) return
+        speech.pending = ''
+        speechNotify()
       }
 
       /**
@@ -3143,32 +3191,31 @@ function speechCacheKey(messageId, voice, model) {
         if (!current) return
         /* A streamed sentence has no <audio> element to pause and no volume to
            ramp, so a cut is a stop: the chunks already scheduled are silenced
-           and the rest of the stream is abandoned. */
-        if (!speech.audio && typeof speech.pcmStop === 'function') {
-          const playedMs = Math.max(0, Math.round(performance.now() - speech.startedAt))
-          speech.pcmStop()
-          speechReport(current, 'interrupted', playedMs)
-          speechFinish()
+           and the rest of the stream is abandoned. The same hard stop applies
+           when a click asked for a different message. */
+        if (!speech.audio || after === 'cut') {
+          speechStopCurrent()
+          speechNotify()
+          void speechPump()
           return
         }
-        if (!speech.audio) return
         const playedMs = Math.max(0, Math.round(performance.now() - speech.startedAt))
-        if (after === 'fade') speechFadeOut(speech.config?.fallbackFadeMs ?? 200)
-        const stop = () => {
-          try { speech.audio?.pause() } catch (error) { /* already gone */ }
+        speechFadeOut(speech.config?.fallbackFadeMs ?? 200)
+        const token = speech.token
+        setTimeout(() => {
+          /* Another sentence took over while this one was fading: it already
+             stopped the audio and reported it. */
+          if (speech.token !== token) return
+          speechStopCurrent({ report: false })
           speechReport(current, 'interrupted', playedMs)
-          speechFinish()
-        }
-        if (after === 'fade') setTimeout(stop, speech.config?.fallbackFadeMs ?? 200)
-        else stop()
+          speechNotify()
+          void speechPump()
+        }, speech.config?.fallbackFadeMs ?? 200)
       }
 
       const speechFinish = () => {
-        speechStopSampling()
-        speech.current = null
-        speech.preempt = null
-        speech.audio = null
-        speech.samples = []
+        /* Normal end: the clip already reported itself. */
+        speechStopCurrent({ report: false })
         speechNotify()
         void speechPump()
       }
@@ -3198,12 +3245,15 @@ function speechCacheKey(messageId, voice, model) {
       }
       /**
        * Play one sentence from the Host's PCM stream.
-       * @returns {Promise<boolean>} false when no audio arrived, so the caller can
-       *          still fall back to the whole-clip route.
+       * @returns {Promise<string>} `'played'` when the sentence was heard,
+       *          `'aborted'` when something else took over mid-stream (the caller
+       *          must NOT fall back then — that is how a cut message came back as
+       *          mp3 and talked over the one the user had just picked),
+       *          `'empty'`/`'error'` when no audio arrived at all.
        */
-      const speechPlayStream = async (item) => {
+      const speechPlayStream = async (item, token) => {
         const context = speechPcmContext()
-        if (context === null) return false
+        if (context === null) return 'empty'
         const abort = new AbortController()
         const sources = []
         let failed = ''
@@ -3278,35 +3328,47 @@ function speechCacheKey(messageId, voice, model) {
           speech.pcmStop = null
           speech.pcmSources = []
           speech.pcmAbort = null
+          if (abort.signal.aborted || speech.token !== token) return 'aborted'
           if (failed !== '') diag('speech-stream-failed', { msg: failed })
-          return false
+          return 'error'
         }
         /* Hold `speech.current` until the last scheduled buffer has played, so
            the button keeps its animation and a new sentence queues behind it. */
         const remaining = Math.max(0, (nextAt - context.currentTime) * 1000)
         await new Promise((resolve) => { setTimeout(resolve, remaining + 90) })
+        if (speech.token !== token || abort.signal.aborted) return 'aborted'
         const playedMs = Math.max(0, Math.round(performance.now() - speech.startedAt))
         speech.pcmStop = null
         speech.pcmSources = []
         speech.pcmAbort = null
         /* An interruption has already reported and finished this item; report
            twice would double-count a sentence that was cut on purpose. */
-        if (speech.current !== item) return true
-        if (abort.signal.aborted) speechReport(item, 'interrupted', playedMs)
-        else speechReport(item, 'played', playedMs)
+        if (speech.current !== item) return 'aborted'
+        speechReport(item, 'played', playedMs)
         speechFinish()
-        return true
+        return 'played'
       }
 
       const speechPlay = async (item) => {
         if (typeof item.text !== 'string' || item.text.trim() === '') { void speechPump(); return }
         /* Streaming first: the whole-clip route below is the fallback for a
-           provider that will not stream, not the normal path. */
+           provider that will not stream, not the normal path.
+
+           `token` is this play's identity. Anything that stops it (a click on
+           another message, a stop, another clip starting) bumps the token, and
+           every await below re-checks it — a play that lost ownership returns
+           without falling back, so a sentence the user cut can never come back
+           from the network and talk over the one they picked. */
+        speech.token += 1
+        const token = speech.token
         speech.current = item
+        speech.pending = ''
         speech.startedAt = performance.now()
         speech.samples = []
         speechNotify()
-        if (await speechPlayStream(item)) return
+        const streamed = await speechPlayStream(item, token)
+        if (streamed === 'played' || streamed === 'aborted') return
+        if (speech.token !== token) return
         speech.current = null
         /* A clip this machine already made starts immediately: the round trip to
            the provider is the several seconds the user complained about. */
@@ -3323,22 +3385,29 @@ function speechCacheKey(messageId, voice, model) {
               cache: 'no-store',
             })
             if (!res.ok || !(res.headers.get('content-type') ?? '').startsWith('audio/')) {
+              if (speech.token !== token) return
               speechReport(item, 'failed', 0)
               speechFinish()
               return
             }
             bytes = await res.blob()
           } catch (error) {
+            if (speech.token !== token) return
             speechReport(item, 'failed', 0)
             speechFinish()
             return
           }
+          if (speech.token !== token) return
           url = URL.createObjectURL(bytes)
           /* Only clips that belong to a message are worth keeping: a `mps_speak`
              sentence has no id to ask for twice. */
           if (item.messageId !== undefined && item.messageId !== null) speechClipPut(cacheKey, url)
         }
         const keepUrl = url === cachedUrl
+        if (speech.token !== token) {
+          if (!keepUrl) URL.revokeObjectURL(url)
+          return
+        }
         const audio = new Audio(url)
         speech.current = item
         speech.audio = audio
@@ -3570,31 +3639,37 @@ function speechCacheKey(messageId, voice, model) {
       const SpeechAction = (props) => {
         const messageId = props && props.messageId
         const sessionId = speechSessionOf(props)
-        const [busy, setBusy] = React.useState(false)
-        const [on, setOn] = React.useState(false)
+        /* The visual state is the player's, not this component's: `playing` means
+           this message is the one being spoken, `pending` means this button is
+           waiting for its sentence. Holding a local `busy` flag made every button
+           look busy on its own schedule (and kept looking busy for the whole
+           8-second safety window), so several buttons could appear to play at
+           once. */
+        const [state, setState] = React.useState('idle')
         const [hint, setHint] = React.useState('')
-        React.useEffect(() => speechSubscribe(() => {
-          setOn(speech.current !== null && speech.current.messageId === messageId)
-        }), [messageId])
-        /* Once the sentence is actually playing, the animation is real and the
-           pending flag has done its job. */
-        React.useEffect(() => { if (on) setBusy(false) }, [on])
-        /* A click has to look alive at once: the spinner is the feedback while the
-           Session is being resolved and the sentence read. When the clip is
-           already in memory this whole path is a Map lookup. Every outcome is
-           now visible: an empty read asks the owner route, and a second empty
-           read says so on the button instead of spinning and going quiet. */
+        React.useEffect(() => {
+          const sync = () => {
+            const current = speech.current
+            if (current !== null && current.messageId === messageId) setState('playing')
+            else if (speech.pending === messageId) setState('pending')
+            else setState('idle')
+          }
+          sync()
+          return speechSubscribe(sync)
+        }, [messageId])
+        /* A click has to look alive at once, and it has to end the sentence that
+           is playing before it starts its own: one voice, never two. */
         const click = () => {
-          setBusy(true)
           setHint('')
           /* The button is a switch for its own message: pressing it while that
-             message is playing stops it. Pressing another message's button ends
-             this one at once — `speechEnqueue` cuts on `source: 'button'`. */
+             message is playing stops it. */
           if (speech.current !== null && speech.current.messageId === messageId) {
-            speechPreempt('cut')
-            setBusy(false)
+            speechStopCurrent()
+            speechNotify()
+            void speechPump()
             return
           }
+          speechPendingSet(messageId)
           void (async () => {
             const startedAt = performance.now()
             try {
@@ -3626,28 +3701,25 @@ function speechCacheKey(messageId, voice, model) {
                 const item = { text, voice: undefined, sessionId: target, messageId }
                 speechEnqueue({ ...item, priority: priorityOf('button'), source: 'button' })
               } else {
+                speechPendingClear(messageId)
                 setHint('这条消息读不到原文')
                 setTimeout(() => setHint(''), 4000)
               }
             } catch (error) {
               diag('speech-click-error', { message: String(messageId), msg: String((error && error.message) || error) })
+              speechPendingClear(messageId)
               setHint('朗读失败：' + String((error && error.message) || error))
               setTimeout(() => setHint(''), 4000)
-            } finally {
-              /* No spinner any more: the bars start moving on the click and keep
-                 moving while the sentence is found and the first chunk arrives.
-                 The cap only catches a click that never produced sound at all. */
-              setTimeout(() => setBusy(false), 8000)
             }
           })()
         }
         return e('button', {
           type: 'button',
-          className: `mzs-speech${(on || busy) ? ' is-playing' : ''}`,
-          title: hint === '' ? '朗读这条消息' : hint,
-          'aria-label': hint === '' ? '朗读这条消息' : hint,
+          className: `mzs-speech${state === 'idle' ? '' : ' is-playing'}`,
+          title: hint === '' ? (state === 'playing' ? '停止朗读' : '朗读这条消息') : hint,
+          'aria-label': hint === '' ? (state === 'playing' ? '停止朗读' : '朗读这条消息') : hint,
           onClick: click,
-        }, SpeechIcon(on || busy))
+        }, SpeechIcon(state !== 'idle'))
       }
 
       /* The sentence is already in this page: the open conversation holds its own
