@@ -630,14 +630,27 @@ node tools/preset-healthcheck.mjs --json
 
 它们**不是一套队列，是两份状态**，分开是要紧的：
 
-- **宿主邮箱**（`lib/chief/speech-runtime.js`）：只放 `mps_speak` 排进来的句子。浏览器每 700 ms 用 `GET /meru-speak/pending` 取一条，播完用 `POST /meru-speak/report` 回报「读完了 / 被打断 / 失败」。`mps_speak(wait:true)` 等的就是这份回执。宿主侧的 `/meru-speak/*` 一共**七条**路由：`config`、`synthesize`、`pending`、`report`、`mute`、`message`、`hot`（实现见 `speak-host.js`）。浏览器轮询**只在语音开关打开时运行**——关着时一个定时器都不起，不是空转 700 ms 再发现没开。
+- **宿主邮箱**（`lib/chief/speech-runtime.js`）：只放 `mps_speak` 排进来的句子。浏览器每 700 ms 用 `GET /meru-speak/pending` 取一条，播完用 `POST /meru-speak/report` 回报「读完了 / 被打断 / 失败」。`mps_speak(wait:true)` 等的就是这份回执。宿主侧的 `/meru-speak/*` 一共**十条**路由：`config`、`synthesize`、`pending`、`report`、`mute`、`message`、`hot`、`new`、`owner`、`summary`（实现见 `speak-host.js`）。浏览器轮询**只在语音开关打开时运行**——关着时一个定时器都不起，不是空转 700 ms 再发现没开。
 - **浏览器队列**（`client.js`）：播放键和自动朗读直接进这里，按优先级插队。上限是 `queueLimit`（默认 3），满了先丢最早的一条自动朗读；一条自动朗读都找不到就不丢——队列可能暂时超过上限，因为手点的播放键永远不丢也不拒。没人取的句子超过 `autoExpireSeconds`（默认 90 秒）在出队时作废。
 
 一句话：宿主那边是「谁让我说」，浏览器这边是「这个页面上还要说什么」。
 
+### 先用人话总结，再念（3.22.0）
+
+播放键和自动朗读不再逐字念原文。点下去先发**一次**模型请求，让模型把这条消息改写成能直接念出来的白话，再按句合成、按句播放：第一句合成完就开始出声，不等整段总结写完。
+
+- 模型用的是宿主自己的默认模型（`agentDefaultModel.currentSelection()` 选中的 provider/model，走宿主 `llm` 服务），**不引入第二个 key**，也不改 `speak-host` 的 `inject`。
+- 总结是**流**：`POST /meru-speak/summary` 回 SSE，先一帧 `{mode}`，然后每句一帧 `{sentence}`，最后 `{done,sentences,chars,truncated,ms,provider,model}`；中途失败回 `{error,code,ms,mode}`。
+- 字数限制**写在指令里**：prompt 是「用人话用 `{maxChars}` 字以内总结以下内容，只输出要念的那段话：不要客套、不要 markdown、不要列点、不要重复原文的格式符号。」，默认 `{maxChars}` 是 **120**。同一个数字也是本地硬截断（先找句读，再找逗号，最后硬切），所以模型不听话也不会念超。
+- `fish` 音色没有流式通道，`mode` 会是 `buffered`：整段总结合成完一次播放，diag 里能看到这个字。
+- 模型不可用、报错、返回空，或第一句就合成失败：**回退朗读原文**，按钮不会变成死键；diag 写 `speech-summary-failed {code,ms,mode}`，成功则写 `speech-summary {chars,sentences,ms,provider,model,mode}`。
+- 总结稿进浏览器缓存时带 `~summary` 后缀，不会和原文那段的缓存撞车。
+
+`speech.json` 里对应的是新的 `summary` 段（`enabled`、`prompt`、`maxChars`），缺这一段就用默认值——老配置不用改，读写都不动你的文件。`mps_speak` 的 300 码点上限与这条链无关，没变。
+
 ### 配置在 `speech.json`，不在 `cordis.patch.yml`
 
-`<DSH_HOME>/dsh-zhou/speech.json`。第一次用到时按默认值写出来，之后手改它就生效——**宿主一侧不需要重启**，因为每次朗读前都重读一次。浏览器那一侧只在打开语音开关（或刷新页面）时取一次，所以 `autoPlay`/`hotCount`/`hotMinutes`/`interrupt*`/`queueLimit`/`autoExpireSeconds`/`maxChars` 的改动要重开开关或刷新页面才生效（`mps_speak`、播放键、邮箱这些宿主侧行为不受影响）。坏值不会让宿主起不来：单个键回退默认并 warn 一次，整个文件坏掉则回退成默认配置，并用 `E_SPEAK_CONFIG` 明确拒绝这次朗读（不是静默用默认值读）。
+`<DSH_HOME>/dsh-zhou/speech.json`。第一次用到时按默认值写出来，之后手改它就生效——**宿主一侧不需要重启**，因为每次朗读前都重读一次。浏览器那一侧只在打开语音开关（或刷新页面）时取一次，所以 `autoPlay`/`hotCount`/`hotMinutes`/`interrupt*`/`queueLimit`/`autoExpireSeconds`/`maxChars`/`summary.*` 的改动要重开开关或刷新页面才生效（`mps_speak`、播放键、邮箱这些宿主侧行为不受影响）。坏值不会让宿主起不来：单个键回退默认并 warn 一次，整个文件坏掉则回退成默认配置，并用 `E_SPEAK_CONFIG` 明确拒绝这次朗读（不是静默用默认值读）。
 
 | 键 | 默认 | 说明 |
 |---|---|---|

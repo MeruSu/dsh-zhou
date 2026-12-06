@@ -3253,7 +3253,10 @@ function speechCacheKey(messageId, voice, model) {
        *          mp3 and talked over the one the user had just picked),
        *          `'empty'`/`'error'` when no audio arrived at all.
        */
-      const speechPlayStream = async (item, token) => {
+      const speechPlayStream = async (item, token, options = {}) => {
+        /* 3.22.0: one sentence of a summary plays with `report: false` — the
+           whole summary reports once, at the end. */
+        const reporting = options.report !== false
         const context = speechPcmContext()
         if (context === null) return 'empty'
         const abort = new AbortController()
@@ -3344,9 +3347,119 @@ function speechCacheKey(messageId, voice, model) {
         speech.pcmSources = []
         speech.pcmAbort = null
         /* An interruption has already reported and finished this item; report
-           twice would double-count a sentence that was cut on purpose. */
-        if (speech.current !== item) return 'aborted'
-        speechReport(item, 'played', playedMs)
+           twice would double-count a sentence that was cut on purpose.
+           `options.identity` lets a summary sentence play as its own text while
+           the item the button holds stays the one in `speech.current`. */
+        if (speech.current !== (options.identity === undefined ? item : options.identity)) return 'aborted'
+        if (reporting) {
+          speechReport(item, 'played', playedMs)
+          speechFinish()
+        }
+        return 'played'
+      }
+
+      const speechSummaryEnabled = () => !!speech.config && !!speech.config.summary && speech.config.summary.enabled === true
+
+      /* 3.22.0: ask the model what to say, then say the sentences as they come.
+         The model call is one request; the answer arrives sentence by sentence,
+         so the first clip starts while the rest is still being written. */
+      const speechSummarise = async (item, token) => {
+        if (!speechSummaryEnabled()) return 'skip'
+        if (item.messageId === undefined || item.messageId === null) return 'skip'
+        if (item.source === 'mps_speak') return 'skip'
+        const at = performance.now()
+        let res
+        try {
+          res = await fetch(SPEECH_BASE + 'summary', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ text: item.text, voice: item.voice }),
+          })
+        } catch (error) {
+          diag('speech-summary-failed', { code: 'fetch', ms: Math.round(performance.now() - at) })
+          return 'skip'
+        }
+        if (!res.ok || res.body === null) {
+          diag('speech-summary-failed', { code: 'http-' + res.status, ms: Math.round(performance.now() - at) })
+          return 'skip'
+        }
+        const reader = res.body.getReader()
+        const decoder = new TextDecoder()
+        let buffered = ''
+        let mode = ''
+        let sentences = 0
+        let summaryText = ''
+        let failure = ''
+        let problem = null
+        let provider = ''
+        let model = ''
+        const take = async (event) => {
+          if (event === null || typeof event !== 'object') return
+          if (typeof event.mode === 'string') mode = event.mode
+          if (event.done === true) {
+            sentences = Number.isFinite(event.sentences) ? event.sentences : sentences
+            if (typeof event.provider === 'string') provider = event.provider
+            if (typeof event.model === 'string') model = event.model
+            return
+          }
+          if (typeof event.error === 'string') { failure = event.error; return }
+          if (typeof event.sentence !== 'string' || event.sentence.trim() === '') return
+          sentences += 1
+          summaryText = summaryText === '' ? event.sentence : summaryText + event.sentence
+          if (mode === 'buffered') return
+          /* Stream: play this sentence before reading the next, so the first
+             words are heard within one synthesis round trip. */
+          const outcome = await speechPlayStream({ ...item, text: event.sentence }, token, { report: false, identity: item })
+          if (outcome === 'aborted') throw new Error('aborted')
+          if (outcome === 'error' || outcome === 'empty') {
+            if (sentences === 1) throw new Error('first-sentence')
+            failure = 'speech-' + outcome
+          }
+        }
+        try {
+          for (;;) {
+            const step = await reader.read()
+            if (step.done === true) break
+            buffered += decoder.decode(step.value, { stream: true })
+            let cut = buffered.indexOf('\n\n')
+            while (cut !== -1) {
+              const block = buffered.slice(0, cut)
+              buffered = buffered.slice(cut + 2)
+              const line = block.split('\n').find((one) => one.startsWith('data: '))
+              if (line !== undefined) {
+                try { await take(JSON.parse(line.slice(6))) } catch (error) {
+                  if (String(error && error.message) === 'aborted') throw error
+                  if (String(error && error.message) === 'first-sentence') { failure = 'speech-error' }
+                }
+              }
+              cut = buffered.indexOf('\n\n')
+            }
+            if (speech.token !== token) return 'aborted'
+          }
+        } catch (error) {
+          if (String(error && error.message) === 'aborted') return 'aborted'
+          failure = failure === '' ? 'client' : failure
+        }
+        const ms = Math.round(performance.now() - at)
+        if (failure !== '' || sentences === 0) {
+          diag('speech-summary-failed', { code: failure === '' ? 'empty' : failure, ms, mode })
+          return 'skip'
+        }
+        diag('speech-summary', { chars: summaryText.length, sentences, ms, provider, model, mode: mode === '' ? 'stream' : mode })
+        if (mode === 'buffered') {
+          if (summaryText.trim() === '') {
+            diag('speech-summary-failed', { code: 'empty', ms, mode })
+            return 'skip'
+          }
+          /* fish has no streaming channel: the whole summary is synthesised and
+             played once. The diag above says which.
+           */
+          item.text = summaryText.trim()
+          item.summaryOf = item.messageId
+          return 'skip'
+        }
+        if (speech.token !== token) return 'aborted'
+        speechReport(item, 'played', Math.round(performance.now() - speech.startedAt))
         speechFinish()
         return 'played'
       }
@@ -3368,13 +3481,16 @@ function speechCacheKey(messageId, voice, model) {
         speech.startedAt = performance.now()
         speech.samples = []
         speechNotify()
+        const summarised = await speechSummarise(item, token)
+        if (summarised === 'played' || summarised === 'aborted') return
+        if (speech.token !== token) return
         const streamed = await speechPlayStream(item, token)
         if (streamed === 'played' || streamed === 'aborted') return
         if (speech.token !== token) return
         speech.current = null
         /* A clip this machine already made starts immediately: the round trip to
            the provider is the several seconds the user complained about. */
-        const cacheKey = speechClipKeyOf(item.messageId, item.voice)
+        const cacheKey = speechClipKeyOf(item.messageId, item.voice, item.summaryOf === undefined ? '' : '~summary')
         const cachedUrl = item.messageId === undefined || item.messageId === null ? undefined : speechClipGet(cacheKey)
         let bytes
         let url = cachedUrl
@@ -3513,7 +3629,8 @@ function speechCacheKey(messageId, voice, model) {
           if (typeof gone === 'string') URL.revokeObjectURL(gone)
         }
       }
-      const speechClipKeyOf = (messageId, voice) => speechCacheKey(messageId, voice, speech.config?.model)
+      /* `tag` keeps a summary clip away from the clip of the message it summarised. */
+      const speechClipKeyOf = (messageId, voice, tag = '') => speechCacheKey(String(messageId) + tag, voice, speech.config?.model)
 
       /* 3.21.7 dropped the click-time warm-up: it synthesised a whole clip the
          click then played as one file, which is exactly the wait streaming

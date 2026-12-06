@@ -19,6 +19,7 @@ import { SPEECH_STREAM } from './lib/chief/speech.js';
 import { sharedSpeechRuntime } from './lib/chief/speech-runtime.js';
 import { readSessionMessages, assistantTextById, findAssistantText, hotnessOf } from './lib/chief/transcript.js';
 import { createSessionIndex } from './lib/chief/session-index.js';
+import { streamSummary, summaryModeFor, summarySettings } from './lib/chief/summarize.js';
 
 // `sharedSpeechRuntime` is the module-level singleton, so the same runtime that
 // `mps_speak` enqueues into is the one these routes drain. Importing it here is
@@ -334,6 +335,80 @@ export function apply(ctx) {
       }
     },
   }), 'speak-host: stream')
+
+  // 3.22.0: "用人话总结" before speaking. One model request, streamed back as
+  // whole sentences so the browser can start the first clip while the model is
+  // still writing. The model is the Host's own default — no second key, no
+  // provider of our own.
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: '/meru-speak/summary',
+    handler: async (req, res) => {
+      const body = await readJson(req);
+      if (body === null || typeof body.text !== 'string' || body.text.trim() === '') {
+        json(res, 400, { ok: false, code: 'E_SPEAK_TEXT', message: 'text is required' });
+        return;
+      }
+      const config = runtimeOf().publicConfig();
+      const settings = summarySettings(runtimeOf().readConfig());
+      const voice = typeof body.voice === 'string' ? body.voice : '';
+      const mode = summaryModeFor(voice, runtimeOf().readConfig());
+      if (settings.enabled !== true) {
+        json(res, 200, { ok: true, enabled: false, sentences: [], mode });
+        return;
+      }
+      const abort = new AbortController();
+      res.on('close', () => abort.abort());
+      res.writeHead(200, {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-store',
+        connection: 'keep-alive',
+        'x-accel-buffering': 'no',
+      });
+      const send = (value) => {
+        try { res.write(`data: ${JSON.stringify(value)}\n\n`) } catch { /* the page is gone */ }
+      };
+      /* The first event names the mode, so the browser knows whether to play
+         sentence by sentence or wait for the whole text. */
+      send({ mode, enabled: true });
+      const llm = typeof ctx.get === 'function' ? ctx.get('llm', false) : undefined;
+      const defaultModel = typeof ctx.get === 'function' ? ctx.get('agentDefaultModel', false) : undefined;
+      let selection;
+      try { selection = defaultModel?.currentSelection?.() } catch (error) { selection = undefined; }
+      let index = 0;
+      try {
+        const result = await streamSummary({
+          llm,
+          selection,
+          text: body.text,
+          settings,
+          signal: abort.signal,
+          onSentence: (sentence) => {
+            index += 1;
+            send({ sentence, index });
+          },
+        });
+        if (result.ok !== true) send({ error: result.code ?? 'E_SUMMARY_MODEL', ms: result.ms ?? 0, mode, enabled: true });
+        else {
+          send({
+            done: true,
+            enabled: true,
+            sentences: result.sentences,
+            chars: result.chars,
+            truncated: result.truncated === true,
+            ms: result.ms,
+            mode,
+            provider: typeof selection?.provider === 'string' ? selection.provider : '',
+            model: typeof selection?.model === 'string' ? selection.model : '',
+          });
+        }
+      } catch (error) {
+        send({ error: 'E_SUMMARY_INTERNAL', ms: 0, mode, reason: String(error?.message ?? error) });
+      } finally {
+        try { res.end() } catch { /* already closed */ }
+      }
+    },
+  }), 'speak-host: summary')
 
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',

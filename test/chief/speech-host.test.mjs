@@ -75,6 +75,7 @@ test('the ten routes are registered and nothing else', () => {
     '/meru-speak/pending',
     '/meru-speak/report',
     '/meru-speak/stream',
+    '/meru-speak/summary',
     '/meru-speak/synthesize',
   ])
 })

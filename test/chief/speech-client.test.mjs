@@ -337,3 +337,27 @@ test('the stop is real for both kinds of playback', () => {
   assert.ok(source.includes('speechPendingClear(messageId)'), 'a failed click must clear its own pending state')
 })
 
+test('the summary is asked for before any sound, and a sentence reports once', async () => {
+  const source = readFileSync(join(root, 'client.js'), 'utf8')
+  assert.ok(source.includes("SPEECH_BASE + 'summary'"), 'the browser must ask the Host to summarise')
+  const play = source.slice(source.indexOf('const speechPlay = async (item) => {'), source.indexOf('const speechPlayBuffered'))
+  const called = play.indexOf('await speechSummarise(item, token)')
+  const streamed = play.indexOf('const streamed = await speechPlayStream(item, token)')
+  assert.ok(called > 0 && streamed > called, 'the summary is asked for before the first clip starts')
+  assert.ok(play.includes("if (summarised === 'played' || summarised === 'aborted') return"), 'a summary that played is not played again')
+  const summary = source.slice(source.indexOf('const speechSummarise = async'), source.indexOf('const speechPlay = async'))
+  assert.ok(summary.includes("diag('speech-summary'"), 'a summary leaves a trace with its numbers')
+  assert.ok(summary.includes("diag('speech-summary-failed'"), 'a failed summary leaves a different trace')
+  assert.ok(summary.includes('report: false'), 'each sentence plays without reporting the whole item')
+  /* 3.22.0: a sentence is played from a copy that carries its own text, so the
+     copy must name the button's item as the identity to compare against —
+     otherwise `speech.current !== item` reads as "interrupted" and the second
+     sentence never plays. */
+  assert.ok(summary.includes('identity: item'), 'a sentence copy keeps the original item as its identity')
+  assert.ok(
+    source.includes('options.identity === undefined ? item : options.identity'),
+    'speechPlayStream must compare against the identity it was given',
+  )
+  assert.ok(summary.includes("item.text = summaryText.trim()"), 'a buffered provider gets the whole summary as one text')
+  assert.ok(source.includes('speechSummarise(item, token)'), 'both the button and auto reading reach the same path')
+})

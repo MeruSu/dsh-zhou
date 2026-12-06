@@ -1,3 +1,19 @@
+## 3.22.0 — 2026-12-06
+### 朗读先说人话：一次模型请求，按句流式念出来
+
+用户的原始要求：「朗读消息的动作变更一下，改成先发一个模型请求 "用人话总结 以上内容/对话原文/" 把返回流式读出来」。经确认两条口径：**播放键与自动朗读都走这条路**；**模型用宿主全局默认模型**，不新配 key。
+
+- 新增 `lib/chief/summarize.js`：`summaryPrompt()`、`splitSentences()`、`clampToSentence()`、`summaryModeFor()`、`streamSummary()`。单次请求只带那一条消息的原文，不读会话上下文；模型走 `ctx.get('llm').stream()`，provider/model 取 `ctx.get('agentDefaultModel').currentSelection()`。
+- 路由 `POST /meru-speak/summary`：SSE 先发 `{mode}`，随后逐句 `{sentence,index}`，收尾 `{done,sentences,chars,truncated,ms,mode,provider,model}`；失败发 `{error,code,ms,mode}`。
+- **字数限制写进指令**：默认模板 `用人话用{maxChars}字以内总结以下内容，只输出要念的那段话：不要客套、不要 markdown、不要列点、不要重复原文的格式符号。` 默认 `maxChars = 120`，同时是本地硬截断（先句读、再逗号、最后硬切），超长标 `truncated`。
+- 浏览器侧：`speechSummarise()` 先问总结再出声；stream 模式逐句 `speechPlayStream(..., {report:false, identity:item})`（整条只报一次 `played`），buffered 模式（fish）把整段总结换进 `item.text` 走原整段合成，diag 标 `mode:'buffered'`。
+- 失败一律回退原文：模型缺失/报错/abort/空答写 `diag speech-summary-failed`，按钮不变死键。
+- 缓存键加 `~summary` 后缀，总结稿不复用原文的 mp3 缓存。
+- `speech.json` 新增可选 `summary: {enabled, prompt, maxChars}`；老配置缺这一段按默认 120 工作，**读而不写盘**。
+
+测试 129 文件 129 pass（新增 `test/chief/summarize.test.mjs` 9 条、`test/chief/speech-summary-host.test.mjs` 5 条，客户端守卫 3 条）。
+
+**验收时我改了作者两处**：①逐句播放传的是 `{...item}` 副本，而函数尾部用 `speech.current !== item` 判中断，副本必然不等 → 第一句播完就被判成 aborted，后续句子不再播；改为 `options.identity` 显式指定比较对象。②`speechClipKeyOf` 缩进错位、diag 里的 `chars` 记的是原文长度而非总结长度，一并修正。
 ## 3.21.15 — 2026-12-06
 ### 默认直连，只有配置点名才走代理
 
