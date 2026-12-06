@@ -205,4 +205,19 @@ test('3.21.3: the player reads the cache before it asks for a clip, and the driv
   assert.ok(action.includes('speechResolveSession(messageId)'), 'the button must resolve its own Session')
   assert.ok(source.includes('owner?message='), 'resolution goes through the owner route')
   assert.ok(source.includes("diag('speech-session-resolved'"), 'resolution must leave a trace in diag.jsonl')
+  // 每一次点击都要留痕、每一次失败都要出声（不能只是转圈然后安静）。
+  assert.ok(source.includes("diag('speech-click'"), 'a click must leave a trace with the ids it used')
+  assert.ok(source.includes('AbortController'), 'a Host call must not be able to hang the button forever')
+  assert.ok(action.includes('这条消息读不到原文'), 'an empty read must be visible, not silent')
+})
+
+/* 3.21.5：空文本不是终点。槽位给的是投影里的 messageId，能不能读回原文由账本决定，
+   两者对不上时第一读就是空——这时要去问 owner 路由，第二次空才是真的没话说。
+   用户看到的“一直转圈然后没声音”正是这条路径没有第二步、也没有出口。 */
+test('fetchPlan: an empty first read asks the owner, a second empty read gives up', () => {
+  assert.equal(speech.fetchPlan({ session: 's1', hasText: true, ownerTried: false }), 'play')
+  assert.equal(speech.fetchPlan({ session: 's1', hasText: false, ownerTried: false }), 'owner')
+  assert.equal(speech.fetchPlan({ session: 's1', hasText: false, ownerTried: true }), 'fail')
+  assert.equal(speech.fetchPlan({ session: '', hasText: false, ownerTried: false }), 'owner')
+  assert.equal(speech.fetchPlan({ session: '', hasText: true, ownerTried: true }), 'play')
 })

@@ -9,6 +9,7 @@ import {
   DEFAULT_MAX_BYTES,
   DEFAULT_MAX_FRAMES,
   assistantTextById,
+  findAssistantText,
   hotnessOf,
   humanSpoke,
   readSessionMessages,
@@ -220,4 +221,68 @@ test('the default limits are the documented ones', () => {
   assert.equal(humanSpoke('user'), true);
   assert.equal(humanSpoke('agent-message'), false);
   assert.equal(humanSpoke(''), false);
+});
+
+/* The play button names one message, and in a long Session that message is
+   older than the tail window `readSessionMessages` reads. Measured on this
+   machine 2026-12-06: a real Session ledger held 14,410 frames, so the 400-frame
+   tail reached back only about three turns. The button found nothing to say and
+   spun, which read as "broken". */
+test('findAssistantText reaches a message older than the tail window', (t) => {
+  const home = makeHome(t);
+  const frames = [[assistantEvent({ seq: 1, time: 1000, id: 'ancient', text: 'the buried answer' })]];
+  for (let index = 0; index < 60; index += 1) {
+    frames.push([userEvent({ seq: 100 + index, time: 2000 + index, text: `chatter ${index}` })]);
+  }
+  writeLedger(home, frames);
+
+  const tail = readSessionMessages(home, SID, { maxFrames: 10 });
+  assert.equal(assistantTextById(tail.messages, 'ancient'), '');
+
+  const deep = findAssistantText(home, SID, 'ancient');
+  assert.equal(deep.ok, true);
+  assert.equal(deep.text, 'the buried answer');
+  assert.equal(deep.frames > 10, true);
+});
+
+test('findAssistantText never returns the reasoning block', (t) => {
+  const home = makeHome(t);
+  writeLedger(home, [[
+    assistantEvent({ seq: 1, time: 1000, id: 'a-1', text: 'the visible answer', reasoning: 'secret chain' }),
+  ]]);
+  const found = findAssistantText(home, SID, 'a-1');
+  assert.equal(found.text, 'the visible answer');
+  assert.equal(found.text.includes('secret chain'), false);
+});
+
+test('findAssistantText reports a miss and a missing ledger differently', (t) => {
+  const home = makeHome(t);
+  writeLedger(home, [[assistantEvent({ seq: 1, time: 1000, id: 'a-1', text: 'answer' })]]);
+  const miss = findAssistantText(home, SID, 'not-there');
+  assert.equal(miss.ok, true);
+  assert.equal(miss.text, '');
+
+  const gone = findAssistantText(home, 'session-with-no-ledger', 'a-1');
+  assert.equal(gone.ok, false);
+  assert.equal(gone.code, 'E_TRANSCRIPT_NO_LEDGER');
+  assert.equal(gone.text, '');
+});
+
+test('a step message with no text block is empty, not an error', (t) => {
+  const home = makeHome(t);
+  writeLedger(home, [[
+    {
+      type: 'assistant/message',
+      seq: 1,
+      time: 1000,
+      data: {
+        turn: 1,
+        step: 3,
+        message: { role: 'assistant', id: 'step-only', content: [{ type: 'tool-call', name: 'read', arguments: '{}' }] },
+      },
+    },
+  ]]);
+  const found = findAssistantText(home, SID, 'step-only');
+  assert.equal(found.ok, true);
+  assert.equal(found.text, '');
 });

@@ -1994,6 +1994,20 @@ function speechClipStore(cache, key, url, limit) {
   return evicted
 }
 
+/* What one click should do next. The slot hands over a `messageId`, and since
+   3.21.4 a Session id as well — but neither is proof that the ledger can read
+   that sentence back: the message id belongs to the Chat projection, the text
+   belongs to the ledger, and when the two disagree the first read comes back
+   empty. An empty read is not the end of the story, it is the cue to ask the
+   owner route which Session actually holds that message, and only a second empty
+   read is a real "nothing to say" (which the button then says out loud instead
+   of spinning and going quiet). */
+function speechFetchPlan({ session, hasText, ownerTried }) {
+  if (hasText === true) return 'play'
+  if (ownerTried === true) return 'fail'
+  return 'owner'
+}
+
 function speechCacheKey(messageId, voice, model) {
       const id = messageId === undefined || messageId === null ? '' : String(messageId)
       const say = typeof voice === 'string' ? voice : ''
@@ -2009,6 +2023,7 @@ function speechCacheKey(messageId, voice, model) {
       newestOf: speechNewestOf,
     clipStore: speechClipStore,
       cacheKey: speechCacheKey,
+      fetchPlan: speechFetchPlan,
       PRIORITY: SPEECH_PRIORITY,
     })
 
@@ -2932,11 +2947,24 @@ function speechCacheKey(messageId, voice, model) {
         return () => { speech.listeners.delete(listener) }
       }
 
-      const speechFetch = async (path, options) => {
-        const res = await fetch(SPEECH_BASE + path, { cache: 'no-store', ...options })
-        if (res.status === 204) return null
-        const body = await res.json().catch(() => null)
-        return body
+      /* Every Host call is bounded. A request that never comes back used to keep
+         the button spinning forever with nothing to show for it; ten seconds is
+         longer than a ledger read and shorter than a user's patience. */
+      const speechFetch = async (path, options, timeoutMs = 10000) => {
+        const control = typeof AbortController === 'function' ? new AbortController() : null
+        const timer = control === null ? 0 : setTimeout(() => control.abort(), timeoutMs)
+        try {
+          const res = await fetch(SPEECH_BASE + path, {
+            cache: 'no-store',
+            ...(control === null ? {} : { signal: control.signal }),
+            ...options,
+          })
+          if (res.status === 204) return null
+          const body = await res.json().catch(() => null)
+          return body
+        } finally {
+          if (timer !== 0) clearTimeout(timer)
+        }
       }
 
       const speechLoadConfig = async () => {
@@ -3383,23 +3411,51 @@ function speechCacheKey(messageId, voice, model) {
         const sessionId = speechSessionOf(props)
         const [busy, setBusy] = React.useState(false)
         const [on, setOn] = React.useState(false)
+        const [hint, setHint] = React.useState('')
         React.useEffect(() => speechSubscribe(() => {
           setOn(speech.current !== null && speech.current.messageId === messageId)
         }), [messageId])
         /* A click has to look alive at once: the spinner is the feedback while the
            Session is being resolved and the sentence read. When the clip is
-           already in memory this whole path is a Map lookup. */
+           already in memory this whole path is a Map lookup. Every outcome is
+           now visible: an empty read asks the owner route, and a second empty
+           read says so on the button instead of spinning and going quiet. */
         const click = () => {
           setBusy(true)
+          setHint('')
           void (async () => {
+            const startedAt = performance.now()
             try {
-              const target = speechSessionOf(props) || await speechResolveSession(messageId)
-              const text = await speechTextFor(target, messageId)
-              if (text !== '') {
+              let target = speechSessionOf(props)
+              let text = await speechTextFor(target, messageId)
+              let ownerTried = false
+              if (speechFetchPlan({ session: target, hasText: text !== '', ownerTried: false }) === 'owner') {
+                ownerTried = true
+                const owner = await speechResolveSession(messageId)
+                if (owner !== '') {
+                  target = owner
+                  text = await speechTextFor(owner, messageId)
+                }
+              }
+              diag('speech-click', {
+                session: target,
+                message: String(messageId),
+                textLen: String(text.length),
+                owner: ownerTried ? '1' : '0',
+                ms: String(Math.round(performance.now() - startedAt)),
+              })
+              if (speechFetchPlan({ session: target, hasText: text !== '', ownerTried }) === 'play') {
                 const item = { text, voice: undefined, sessionId: target, messageId }
                 speechWarm(item)
                 speechEnqueue({ ...item, priority: priorityOf('button'), source: 'button' })
+              } else {
+                setHint('这条消息读不到原文')
+                setTimeout(() => setHint(''), 4000)
               }
+            } catch (error) {
+              diag('speech-click-error', { message: String(messageId), msg: String((error && error.message) || error) })
+              setHint('朗读失败：' + String((error && error.message) || error))
+              setTimeout(() => setHint(''), 4000)
             } finally {
               setTimeout(() => setBusy(false), 400)
             }
@@ -3408,8 +3464,8 @@ function speechCacheKey(messageId, voice, model) {
         return e('button', {
           type: 'button',
           className: `mzs-speech${on ? ' is-playing' : ''}`,
-          title: '朗读这条消息',
-          'aria-label': '朗读这条消息',
+          title: hint === '' ? '朗读这条消息' : hint,
+          'aria-label': hint === '' ? '朗读这条消息' : hint,
           disabled: busy,
           onClick: click,
         }, busy ? e('span', { className: 'mzs-speech-spin', 'aria-hidden': 'true' }) : SpeechIcon(on))

@@ -16,7 +16,7 @@
  */
 
 import { sharedSpeechRuntime } from './lib/chief/speech-runtime.js';
-import { readSessionMessages, assistantTextById, hotnessOf } from './lib/chief/transcript.js';
+import { readSessionMessages, assistantTextById, findAssistantText, hotnessOf } from './lib/chief/transcript.js';
 import { createSessionIndex } from './lib/chief/session-index.js';
 
 // `sharedSpeechRuntime` is the module-level singleton, so the same runtime that
@@ -122,7 +122,17 @@ export function apply(ctx) {
           json(res, 200, { ok: false, code: read.code ?? 'E_TRANSCRIPT_NO_LEDGER', text: '' });
           return;
         }
-        json(res, 200, { ok: true, text: assistantTextById(read.messages, messageId) });
+        /* The tail answers for a recent message and costs 30 ms; a message older
+           than the 400-frame window needs the deep walk. This is the difference
+           between "the button works after five turns" and "the button works": a
+           long Session buries the tail a couple of hours in. */
+        const tailText = assistantTextById(read.messages, messageId);
+        if (tailText !== '') {
+          json(res, 200, { ok: true, text: tailText, deep: false });
+          return;
+        }
+        const deep = findAssistantText(home, sessionId, messageId);
+        json(res, 200, { ok: deep.ok === true, text: deep.text, deep: true, frames: deep.frames, code: deep.ok === true ? undefined : deep.code });
       } catch (error) {
         json(res, 200, { ok: false, code: 'E_SPEAK_MESSAGE', text: '', message: String(error?.message ?? error) });
       }
