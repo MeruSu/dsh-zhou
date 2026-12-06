@@ -80,10 +80,21 @@ test('priority: an urgent call outranks a play button, which outranks auto readi
 
 test('canInterrupt: only a smaller number — a more important clip — may cut', () => {
   assert.equal(speech.canInterrupt(2.5, 2), true, 'an ordinary report cuts a play-button reading')
-  assert.equal(speech.canInterrupt(2, 2.5), false, 'a button reading cannot cut an ordinary report')
-  assert.equal(speech.canInterrupt(2, 2), false, 'the same priority never cuts itself')
   assert.equal(speech.canInterrupt(2.5, 1), true, 'urgent cuts anything')
+  assert.equal(speech.canInterrupt(2, 2), false, 'the same priority never cuts itself')
   assert.equal(speech.canInterrupt(undefined, 1), false, 'nothing playing means nothing to cut')
+})
+
+/* 3.21.8：用户点播放键，就是要听这一条。
+   以前点击只算 2.5 级，和正在播的那条同级——于是排在后面等，用户看到的是
+   「点了另一个没反应」。点击是用户自己的手，必须立刻结束当前那句，包括另一个点击。 */
+test('a click ends whatever is playing, including another click', () => {
+  assert.equal(speech.canInterrupt(2, 2.5, 'button'), true, 'a click cuts an ordinary report')
+  assert.equal(speech.canInterrupt(2.5, 2.5, 'button'), true, 'a second click takes over the first')
+  assert.equal(speech.canInterrupt(3, 2.5, 'button'), true, 'a click cuts an auto-read')
+  assert.equal(speech.canInterrupt(undefined, 2.5, 'button'), false, 'nothing playing means nothing to cut')
+  // 自动朗读与工具播报之间的老规矩不变：同级排队，不许互相抢。
+  assert.equal(speech.canInterrupt(3, 3), false, 'two auto-reads never fight')
 })
 
 /* 采样是 RMS 振幅；-45 dBFS 的底线对应 0.0056 左右。 */
@@ -256,6 +267,18 @@ test('the play button animates on the click and never shows a spinner', () => {
   assert.ok(source.includes("(on || busy) ? ' is-playing' : ''"), 'the playing style must cover the pending state')
   // 声音真开始后就交给 on，挂起的标志收手；8 秒只是“一次点击彻底没出声”的兜底。
   assert.ok(source.includes('if (on) setBusy(false)'), 'once audio plays, pending must clear')
+})
+
+test('a click cuts at once instead of waiting for the 2 s window', () => {
+  const source = readFileSync(join(root, 'client.js'), 'utf8')
+  const enqueue = source.slice(source.indexOf('const speechEnqueue = (entry) =>'), source.indexOf('const speechWatchPreemption'))
+  assert.ok(enqueue.includes("item.source === 'button'"), 'the click must be recognised at enqueue time')
+  assert.ok(enqueue.includes("speechPreempt('cut')"), 'a click cuts, it does not fade out over the window')
+  assert.ok(enqueue.indexOf("speechPreempt('cut')") < enqueue.indexOf('speechWatchPreemption(true)'), 'the cut happens before the waiting path')
+  /* 点自己那条＝停：同一个键按下去如果只是从头重播，用户就没有办法让它安静。 */
+  const action = source.slice(source.indexOf('const click = () => {'), source.indexOf('return e(\'button\''))
+  assert.ok(action.includes('speech.current.messageId === messageId'), 'the same button must act as a stop')
+  assert.ok(action.indexOf('speechPreempt(\'cut\')') < action.indexOf('void (async'), 'the stop happens before any lookup')
 })
 
 test('a click streams the sentence instead of waiting for one whole clip', () => {

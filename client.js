@@ -1913,8 +1913,13 @@ window.__ModuleLoader__.load({
     }
 
     /* A newcomer may only cut the clip when it is strictly more important:
-       equal priority waits its turn, so two auto-plays never fight. */
-    function speechCanInterrupt(playingPriority, incomingPriority) {
+       equal priority waits its turn, so two auto-plays never fight.
+
+       3.21.8: a click is the one exception. Pressing play on another message is
+       the user's own hand — it must end what is playing now, including another
+       click, without waiting for a silence valley or a 2 s window. */
+    function speechCanInterrupt(playingPriority, incomingPriority, incomingSource) {
+      if (incomingSource === 'button') return typeof playingPriority === 'number'
       return typeof playingPriority === 'number'
         && typeof incomingPriority === 'number'
         && incomingPriority < playingPriority
@@ -3049,13 +3054,23 @@ function speechCacheKey(messageId, voice, model) {
         speechTrimQueue()
         /* A more important clip does not silence the current one by force: it
            earns the right to stop it (see speechWatchPreemption), and only in a
-           silence valley or after the window runs out. */
-        if (speech.current && canInterrupt(speech.current.priority, item.priority)) {
-          if (!speech.preempt || item.priority < speech.preempt.priority) {
-            speech.preempt = { askedAt: performance.now(), priority: item.priority, seq: item.seq }
+           silence valley or after the window runs out.
+
+           A click is different: the user pressed play on a specific message, so
+           that sentence wins immediately — even over another click, which used
+           to queue behind the playing one and looked like the button did
+           nothing. */
+        if (speech.current && canInterrupt(speech.current.priority, item.priority, item.source)) {
+          if (item.source === 'button') {
+            speech.preempt = null
+            speechPreempt('cut')
+          } else {
+            if (!speech.preempt || item.priority < speech.preempt.priority) {
+              speech.preempt = { askedAt: performance.now(), priority: item.priority, seq: item.seq }
+            }
+            const windowMs = speech.config?.interruptWindowMs ?? 2000
+            setTimeout(() => speechWatchPreemption(true), Math.max(0, windowMs))
           }
-          const windowMs = speech.config?.interruptWindowMs ?? 2000
-          setTimeout(() => speechWatchPreemption(true), Math.max(0, windowMs))
         }
         speechNotify()
         void speechPump()
@@ -3572,6 +3587,14 @@ function speechCacheKey(messageId, voice, model) {
         const click = () => {
           setBusy(true)
           setHint('')
+          /* The button is a switch for its own message: pressing it while that
+             message is playing stops it. Pressing another message's button ends
+             this one at once — `speechEnqueue` cuts on `source: 'button'`. */
+          if (speech.current !== null && speech.current.messageId === messageId) {
+            speechPreempt('cut')
+            setBusy(false)
+            return
+          }
           void (async () => {
             const startedAt = performance.now()
             try {
