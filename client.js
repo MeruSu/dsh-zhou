@@ -2966,6 +2966,8 @@ function speechCacheKey(messageId, voice, model) {
            the row shows "loading" for exactly that button and nothing else. */
         token: 0,
         pending: '',
+        lastClickId: '',
+        lastClickAt: 0,
         pcm: null,
         pcmStop: null,
         pcmAbort: null,
@@ -3661,9 +3663,19 @@ function speechCacheKey(messageId, voice, model) {
            is playing before it starts its own: one voice, never two. */
         const click = () => {
           setHint('')
+          /* One physical press must be one decision. A press that arrives within
+             a moment of the previous one on the same button is the same press
+             seen twice (pointer + click), and reading it twice turned "stop"
+             into "stop, then start again". */
+          const now = performance.now()
+          if (messageId === speech.lastClickId && now - speech.lastClickAt < 250) return
+          speech.lastClickId = messageId
+          speech.lastClickAt = now
           /* The button is a switch for its own message: pressing it while that
-             message is playing stops it. */
+             message is playing stops it, and it stays stopped — the next press
+             is what starts it again from the beginning. */
           if (speech.current !== null && speech.current.messageId === messageId) {
+            diag('speech-click-stop', { message: String(messageId) })
             speechStopCurrent()
             speechNotify()
             void speechPump()

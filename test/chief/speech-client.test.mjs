@@ -309,6 +309,24 @@ test('a cut sentence never comes back through the whole-clip fallback', () => {
   assert.ok(play.indexOf('if (speech.token !== token)') < play.indexOf('const audio = new Audio(url)'), 'ownership is checked before an <audio> is created')
 })
 
+/* 3.21.10：按一下 = 一个决定。播放中点自己那条＝终止，终止就停在那儿；
+   再按一下才是重新从头念。不能“按一下先停再自己接上”，也不能把一次物理按键
+   读成两次（指针事件 + click），否则终止会被自己的重播盖掉。 */
+test('a press while playing stops and stays stopped; the next press starts over', () => {
+  const source = readFileSync(join(root, 'client.js'), 'utf8')
+  const action = source.slice(source.indexOf('const click = () => {'), source.indexOf("return e('button'"))
+  const stopAt = action.indexOf('speech-click-stop')
+  assert.ok(stopAt > 0, 'the stop must leave a trace, so a report of "it restarted" is diagnosable')
+  assert.ok(action.indexOf('speechStopCurrent()') > stopAt, 'the traced branch is the one that stops')
+  assert.ok(action.indexOf('return', stopAt) > stopAt, 'the stop branch returns: it must not fall through to a new play')
+  assert.ok(action.indexOf('speechStopCurrent()') < action.indexOf('void (async'), 'the stop happens before any lookup')
+  assert.ok(action.includes('messageId === speech.lastClickId'), 'a repeated press of the same button must be debounced')
+  assert.ok(
+    action.indexOf('now - speech.lastClickAt < 250') < action.indexOf('speech.current.messageId === messageId'),
+    'the debounce runs before the toggle decides anything',
+  )
+})
+
 test('the stop is real for both kinds of playback', () => {
   const source = readFileSync(join(root, 'client.js'), 'utf8')
   const stop = source.slice(source.indexOf('const speechStopCurrent = '), source.indexOf('const speechPendingSet = '))
