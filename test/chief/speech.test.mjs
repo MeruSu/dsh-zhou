@@ -131,7 +131,9 @@ test('group 3: the provider gets an OpenAI-shaped body and the audio is decoded'
   assert.equal(seen[0].url, 'https://api.xiaomimimo.com/v1/chat/completions')
   assert.equal(seen[0].init.headers.authorization, 'Bearer secret-key')
   const body = JSON.parse(seen[0].init.body)
-  assert.deepEqual(body.messages, [{ role: 'user', content: '你好' }])
+  /* 3.21.2: assistant, not user. Xiaomi rejects `role: 'user'` with HTTP 400
+     "messages must contain an assistant role for TTS model" (live check 2026-12-06). */
+  assert.deepEqual(body.messages, [{ role: 'assistant', content: '你好' }])
   assert.deepEqual(body.audio, { format: 'mp3', voice: '冰糖' })
 })
 

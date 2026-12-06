@@ -1,3 +1,17 @@
+## 3.21.2 — 2026-12-06
+### 修：小米 TTS 只认 assistant 角色，`role: 'user'` 被 400 拒
+
+真机自检（同一把 key、同一句、同一音色）跑出两种结果：
+
+| 角色 | 结果 |
+|---|---|
+| `role: 'user'` | `HTTP 400` — `messages must contain an assistant role for TTS model` |
+| `role: 'assistant'` | `HTTP 200`，`choices[0].message.audio.data` 回来 17,536 个 base64 字符 |
+
+`lib/chief/speech.js` 的请求体因此改成 `messages: [{ role: 'assistant', content: text }]`，与 `C:\Meru\tool\meru-tts\meru-tts.py` 里跑通过的那份写法一致。`test/chief/speech.test.mjs` 第 134 行的断言同步改掉，并注明这条错误文案的来源。
+
+音色不用改：`SPEECH_DEFAULTS.voice` 本来就是 `'冰糖'`（`speech.js:31`），provider 认的也是这九个中文昵称（`mimo_default / 冰糖 / 茉莉 / 苏打 / 白桦 / Mia / Chloe / Milo / Dean`），不是 `zh_female_*` 那种 ID。
+
 ## 3.21.1 — 2026-12-06
 ### 修：3.21.0 装上以后 token 统计没了、静音菜单没长出来
 
