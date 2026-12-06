@@ -209,6 +209,8 @@ test('3.21.3: the player reads the cache before it asks for a clip, and the driv
   assert.ok(source.includes("diag('speech-click'"), 'a click must leave a trace with the ids it used')
   assert.ok(source.includes('AbortController'), 'a Host call must not be able to hang the button forever')
   assert.ok(action.includes('这条消息读不到原文'), 'an empty read must be visible, not silent')
+  // 先读页面内存里的原文，再考虑问宿主；顺序倒了就是白跑一趟磁盘。
+  assert.ok(action.indexOf('speechTextInMemory(target, messageId)') < action.indexOf('await speechTextFor(target, messageId)'), 'the in-memory read must come first')
 })
 
 /* 3.21.5：空文本不是终点。槽位给的是投影里的 messageId，能不能读回原文由账本决定，
@@ -220,4 +222,26 @@ test('fetchPlan: an empty first read asks the owner, a second empty read gives u
   assert.equal(speech.fetchPlan({ session: 's1', hasText: false, ownerTried: true }), 'fail')
   assert.equal(speech.fetchPlan({ session: '', hasText: false, ownerTried: false }), 'owner')
   assert.equal(speech.fetchPlan({ session: '', hasText: true, ownerTried: true }), 'play')
+})
+
+/* 点一条消息要读的，就是屏幕上那条消息：页面订阅着自己的事件，原文在内存里，
+   不必去翻账本。账本只在消息已经滑出已加载窗口时才用得上。 */
+const entry = (id, content) => ({
+  type: 'event',
+  event: { type: 'assistant/message', data: { message: { role: 'assistant', id, content } } },
+})
+
+test('textFromEntries reads the sentence the user pointed at, and only its text blocks', () => {
+  const entries = [
+    entry('m1', [{ type: 'reasoning', text: '想一想' }, { type: 'text', text: '第一句' }]),
+    { type: 'transient', event: { type: 'assistant/live-chunk' } },
+    entry('m2', [{ type: 'tool-call', name: 'read' }]),
+    entry('m3', [{ type: 'text', text: '上半' }, { type: 'tool-call', name: 'grep' }, { type: 'text', text: '下半' }]),
+  ]
+  assert.equal(speech.textFromEntries(entries, 'm1'), '第一句')
+  assert.equal(speech.textFromEntries(entries, 'm2'), '', 'a tool-only step has nothing to say')
+  assert.equal(speech.textFromEntries(entries, 'm3'), '上半\n下半')
+  assert.equal(speech.textFromEntries(entries, 'nope'), '')
+  assert.equal(speech.textFromEntries([], 'm1'), '')
+  assert.equal(speech.textFromEntries(undefined, 'm1'), '')
 })

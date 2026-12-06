@@ -1994,6 +1994,28 @@ function speechClipStore(cache, key, url, limit) {
   return evicted
 }
 
+/* One assistant message's spoken text, read straight out of the running Session:
+   the page subscribes to its own events, so the sentence the user is pointing at
+   is in memory already. Only the text blocks count — reasoning is not read aloud,
+   and a step that only called tools has nothing to say. */
+function speechTextFromEntries(entries, messageId) {
+  if (!Array.isArray(entries) || messageId === undefined || messageId === null) return ''
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index]
+    const event = entry && entry.type === 'event' ? entry.event : undefined
+    if (!event || event.type !== 'assistant/message') continue
+    const message = event.data ? event.data.message : undefined
+    if (!message || String(message.id) !== String(messageId)) continue
+    const blocks = Array.isArray(message.content) ? message.content : []
+    return blocks
+      .filter((block) => block && block.type === 'text' && typeof block.text === 'string')
+      .map((block) => block.text)
+      .join('\n')
+      .trim()
+  }
+  return ''
+}
+
 /* What one click should do next. The slot hands over a `messageId`, and since
    3.21.4 a Session id as well — but neither is proof that the ledger can read
    that sentence back: the message id belongs to the Chat projection, the text
@@ -2021,6 +2043,7 @@ function speechCacheKey(messageId, voice, model) {
       planInterrupt: speechPlanInterrupt,
       pickShortReport: speechPickShortReport,
       newestOf: speechNewestOf,
+      textFromEntries: speechTextFromEntries,
     clipStore: speechClipStore,
       cacheKey: speechCacheKey,
       fetchPlan: speechFetchPlan,
@@ -3427,20 +3450,26 @@ function speechCacheKey(messageId, voice, model) {
             const startedAt = performance.now()
             try {
               let target = speechSessionOf(props)
-              let text = await speechTextFor(target, messageId)
+              /* In memory first: the page already holds the message it is showing,
+                 so the common click never asks the Host anything. */
+              let text = speechTextInMemory(target, messageId)
+              const memHit = text !== ''
+              if (!memHit) text = await speechTextFor(target, messageId)
               let ownerTried = false
               if (speechFetchPlan({ session: target, hasText: text !== '', ownerTried: false }) === 'owner') {
                 ownerTried = true
                 const owner = await speechResolveSession(messageId)
                 if (owner !== '') {
                   target = owner
-                  text = await speechTextFor(owner, messageId)
+                  text = speechTextInMemory(owner, messageId)
+                  if (text === '') text = await speechTextFor(owner, messageId)
                 }
               }
               diag('speech-click', {
                 session: target,
                 message: String(messageId),
                 textLen: String(text.length),
+                memory: memHit ? '1' : '0',
                 owner: ownerTried ? '1' : '0',
                 ms: String(Math.round(performance.now() - startedAt)),
               })
@@ -3471,10 +3500,30 @@ function speechCacheKey(messageId, voice, model) {
         }, busy ? e('span', { className: 'mzs-speech-spin', 'aria-hidden': 'true' }) : SpeechIcon(on))
       }
 
-      /* The sentence is read from the Session's own ledger by the Host, not from
-         the Chat snapshot: the snapshot's node shape is the Host's business and
-         it changed under us once already (a node carries `data`, not `blocks`).
-         One id in, one string out, and nothing to keep in sync. */
+      /* The sentence is already in this page: the open conversation holds its own
+         events, so the text is one map lookup away, not a disk read. Read it from
+         `ctx.sessions.binding(id).eventSource` first — that is literally the
+         message the user is pointing at — and fall back to the Host only for a
+         message older than the window this page has loaded (the Host can walk the
+         whole ledger; the page cannot). */
+      const speechTextInMemory = (sessionId, messageId) => {
+        if (typeof sessionId !== 'string' || sessionId === '') return ''
+        try {
+          const sessions = ctx.get ? ctx.get('sessions') : undefined
+          if (!sessions || typeof sessions.binding !== 'function') return ''
+          const binding = sessions.binding(sessionId)
+          const source = binding ? binding.eventSource : undefined
+          const snapshot = source && typeof source.getSnapshot === 'function' ? source.getSnapshot() : undefined
+          const entries = snapshot && Array.isArray(snapshot.entries) ? snapshot.entries : []
+          return speechTextFromEntries(entries, messageId)
+        } catch (error) {
+          diag('speech-memory-failed', { msg: String((error && error.message) || error) })
+          return ''
+        }
+      }
+
+      /* The Host's copy of the same sentence, for anything older than the loaded
+         window. One id in, one string out, and nothing to keep in sync. */
       const speechTextFor = async (sessionId, messageId) => {
         if (typeof sessionId !== 'string' || sessionId === '' || messageId === undefined || messageId === null) return ''
         try {
