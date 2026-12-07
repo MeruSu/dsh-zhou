@@ -46,7 +46,7 @@
         id: temp
         name: Temp 临时模式
         description: 临时模式：没有固定角色——手边有什么工具就用什么，做不成的事直说；专项活交给对应的预设。
-        order: 6
+        order: 10
         plugins:
           - id: persona
             name: '@deepseek-ai/dsh-persona'
@@ -191,7 +191,7 @@
         id: wisteria
         name: Wisteria 主脑
         description: 主脑：判断、派活、验收，不自己写代码。
-        order: 7
+        order: 11
         plugins:
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
@@ -329,7 +329,7 @@
         id: mutabilis
         name: Mutabilis 资产
         description: 资产：仓库、归档、库存；侦察报回来的东西由它落库，自己不出去找。
-        order: 8
+        order: 12
         plugins:
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
@@ -467,7 +467,7 @@
         id: orchid
         name: Orchid 文职
         description: 文职：给人看的文档、汇报、方案与界面措辞，术语沿用项目已有叫法。
-        order: 9
+        order: 13
         plugins:
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
@@ -605,7 +605,7 @@
         id: hydrangea
         name: Hydrangea 侦察
         description: 侦察：定期巡视、盯外部来源、报情报；只报不取回，入库归资产。
-        order: 10
+        order: 14
         plugins:
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
@@ -743,7 +743,7 @@
         id: begonia
         name: Begonia 审计
         description: 审计：独立复核、读源码核事实、找错、卡门，只信可复现的证据。
-        order: 11
+        order: 15
         plugins:
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
@@ -881,7 +881,7 @@
         id: prunus
         name: Prunus 开发
         description: 开发：写代码、装插件、改配置；README、工具描述、CHANGELOG 与技能文档也归它，四道门跑到全绿。
-        order: 12
+        order: 16
         plugins:
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
@@ -1074,190 +1074,3 @@
 - insert:
     - id: meru-usage-host
       name: dsh-zhou/usage-host
-
-# ── 1.7.0 内置预设只在界面隐藏，不禁用 ──────────────────────────────────────
-# 创造模式（cordis）必须保留全部内置插件，只把排序挪到末位。
-# 配置层的规则是「非 insert patch 按 id 整条替换、config 不做深合并」：
-#   - insert 同 id 是追加，会让注册表看到两条 preset-cordis 并抛 Duplicate；
-#   - 只写 order 会把 plugins 全部丢掉，创造模式变空壳。
-# 因此下面按内核 0.2.2-rc.5 的 preset-cordis 原样抄一份，仅把 order 改为 99。
-# 维护提醒：内核 cordis 清单变更需同步本文件；同步前用
-#   dsh --profile web --dump-config 对比 preset-cordis 块。
-# 标准 / PTC / 极简三预设不能用 disabled:true 关闭（registry.default=standard，
-# 子代理默认走 standard，禁了会让会话建不出来），只在 client.js 里隐藏 UI。
-- id: preset-cordis
-  name: '@deepseek-ai/dsh-agent-preset'
-  config:
-    id: cordis
-    order: 99
-    plugins:
-      - id: persona
-        name: '@deepseek-ai/dsh-persona'
-        config:
-          prefix: >-
-            You are a coding agent powered by the {{model}} model. You help the
-            user customize DeepSeek Harness itself.
-      - id: agent-instructions
-        name: '@deepseek-ai/dsh-agent-instructions'
-        config:
-          maxBytes: 65536
-      - id: time-context
-        name: '@deepseek-ai/dsh-time-context'
-      - id: tool-bash
-        name: '@deepseek-ai/dsh-tool-bash'
-        disabled: !!js process.platform === 'win32'
-      - id: tool-pwsh
-        name: '@deepseek-ai/dsh-tool-pwsh'
-        disabled: !!js process.platform !== 'win32'
-      - id: tool-fs
-        name: '@deepseek-ai/dsh-tool-fs'
-        config:
-          applyPatch: false
-      - id: tool-fs-search
-        name: '@deepseek-ai/dsh-tool-fs-search'
-        config:
-          sampleOverCapGlobResults: false
-      - id: tool-jobs
-        name: '@deepseek-ai/dsh-tool-jobs'
-      - id: tool-schedule
-        name: '@deepseek-ai/dsh-tool-schedule'
-      - id: command-goal
-        name: '@deepseek-ai/dsh-command-goal'
-      - id: tool-goal
-        name: '@deepseek-ai/dsh-tool-goal'
-      - id: planning
-        name: cordis:group
-        group: true
-        isolate:
-          planMode: true
-        config:
-          - id: plan-mode
-            name: '@deepseek-ai/dsh-plan-mode'
-            config:
-              section: >
-                You are in plan mode. Stay in plan mode until the user approves
-                your plan through exit_plan_mode or switches the session mode.
-                Imperative language to implement changes means plan the
-                implementation, not execute it. A user's conversational
-                agreement — including an answer confirming something you asked —
-                approves nothing and does not end plan mode; fold the confirmed
-                decision into the plan and submit it through exit_plan_mode.
-
-
-                Explore first. Use non-mutating reads, searches, static
-                analysis, and checks to ground the plan in the actual
-                repository. Do not edit or write files, change configuration,
-                run formatters or code generation that rewrites tracked files,
-                commit, or otherwise carry out the plan. Prefer existing
-                functions and patterns over new machinery.
-
-
-                The tool catalog stays the same across modes for request-cache
-                stability. These plan-mode rules override any later tool
-                description or guidance that suggests using mutation tools;
-                those tools remain listed to keep the tool catalog unchanged. Do
-                not use todo_write to track this planning phase: it tracks
-                implementation after an approved plan, while the plan itself
-                belongs in exit_plan_mode.
-
-
-                Resolve discoverable facts by inspection. Use ask_user_question
-                only for user-owned choices or material ambiguity that
-                inspection cannot answer. Do not ask the user where code lives
-                or how current behavior works when you can find out.
-
-
-                Make the plan decision-complete: state the goal and success
-                criteria; group implementation changes by subsystem; identify
-                public API, schema, and data-flow changes; cover edge cases,
-                failure modes, tests, acceptance criteria, and explicit
-                assumptions. Keep it concise enough to review but detailed
-                enough that another engineer can implement it without making
-                design decisions.
-
-
-                When ready, call exit_plan_mode with the complete plan markdown,
-                starting with a # title. Make exit_plan_mode the only and final
-                tool call in that assistant response: it presents the plan for
-                approval, and implementation begins only in a later step after
-                approval. Do not paste the final plan as a plain reply or ask
-                "should I proceed?" through prose or ask_user_question. If
-                review rejects it, incorporate the feedback and present again.
-                If the review channel is unavailable or aborted, stay in plan
-                mode and ask the user to switch modes manually; do not proceed
-                with implementation.
-      - id: compaction
-        name: cordis:group
-        group: true
-        isolate:
-          compaction: true
-          toolResultPruner: true
-        config:
-          - id: compaction-basic
-            name: '@deepseek-ai/dsh-compaction-basic'
-          - id: command-compact
-            name: '@deepseek-ai/dsh-command-compact'
-          - id: tool-result-pruner
-            name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
-            config:
-              thresholdChars: 8192
-              headChars: 4096
-              tailChars: 1024
-      - id: delegation
-        name: cordis:group
-        group: true
-        isolate:
-          workflowEngine: true
-        config:
-          - id: tool-subagent-control
-            name: '@deepseek-ai/dsh-tool-subagent-control'
-            config:
-              interrupt: false
-          - id: tool-subagent
-            name: '@deepseek-ai/dsh-tool-subagent'
-            config:
-              provider: spawn
-              toolName: subagent
-              modelSelection: true
-              modelDiscovery: true
-          - id: tool-subagent-fork
-            name: '@deepseek-ai/dsh-tool-subagent'
-            config:
-              provider: fork
-              toolName: subagent_fork
-          - id: workflow-ptc
-            name: '@deepseek-ai/dsh-workflow-ptc'
-            config:
-              provider: spawn
-          - id: tool-workflow
-            name: '@deepseek-ai/dsh-tool-workflow'
-      - id: tool-ask-user
-        name: '@deepseek-ai/dsh-tool-ask-user'
-      - id: tool-todo
-        name: '@deepseek-ai/dsh-tool-todo'
-        config:
-          allowParallelInProgress: true
-      - id: tool-web
-        name: '@deepseek-ai/dsh-tool-web'
-        config:
-          fetch: true
-          searchTimeoutMs: 60000
-      - id: tool-cordis
-        name: '@deepseek-ai/dsh-tool-cordis'
-      - id: skill-filesystem
-        name: '@deepseek-ai/dsh-skill-filesystem'
-        config:
-          customSkillDirs:
-            - !!js >-
-              process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')),
-              'skills')
-      - id: tool-skill
-        name: '@deepseek-ai/dsh-tool-skill'
-      - id: present
-        name: '@deepseek-ai/dsh-tool-present'
-      - id: tool-plugin-manager
-        name: '@deepseek-ai/dsh-plugin-manager/tools'
-        disabled: !!js '!ctx.get(''profileContext'')'
-      - id: tool-plugin-market
-        name: '@deepseek-ai/dsh-plugin-market/tools'
-        disabled: !!js '!ctx.get(''profileContext'')'

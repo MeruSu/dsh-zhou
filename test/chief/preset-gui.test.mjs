@@ -140,7 +140,7 @@ test('list names the current preset and the registry source', async () => {
 })
 
 test('list falls back to the built-in candidates when the registry is unreadable', async () => {
-  const expected = ['standard', 'cordis', 'temp', 'wisteria', 'mutabilis', 'orchid', 'hydrangea', 'begonia', 'prunus']
+  const expected = ['cordis', 'temp', 'wisteria', 'mutabilis', 'orchid', 'hydrangea', 'begonia', 'prunus']
   for (const presetMode of ['missing', 'throw']) {
     const { routes } = mount({ rows: [row()], running: [false], presetMode })
     const { body } = await call(routes, '/meru-preset/list', undefined, '/meru-preset/list?sessionId=s1')

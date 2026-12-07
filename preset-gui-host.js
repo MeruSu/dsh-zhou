@@ -33,7 +33,6 @@ const POLL_MS = 700;
  * the shipped presets are usually listed, so the form is never empty.
  */
 const FALLBACK_PRESETS = [
-  'standard',
   'cordis',
   'temp',
   'wisteria',

@@ -43,9 +43,11 @@
 | `prunus` | Prunus 开发 | 冬官司空 | 写代码、装插件、改配置；README 与技能文档也归它 |
 
 > **3.0.0（breaking，2026-12-02）删掉了五个历史预设**：`chief`、`maid`、`captain`、`dev`、`clerk`。
-> 现在这个包只发 `temp` 与六官。`order` 1–5 是空号，故意不重排。旧会话若仍指向被删预设，
+> 现在这个包只发 `temp` 与六官，`order` 从 10 起排（10–16），让宿主的 1–4 与自己留的历史空号都不撞车。旧会话若仍指向被删预设，
 > 打开它会停在 `agent-preset/not-found`（宿主找不到该预设就注册不出 Agent），
 > 需要把它改到仍存在的预设（`mps_set_preset`，或直接重开一个新会话）。
+
+> **3.26.0：本包不再碰宿主的预设。** 之前仓库里抄了一份内核的 `preset-cordis` 只为把 `order` 改到 99，内核一升级就得手工对齐；3.26.0 把那份拷贝整个删掉，宿主的四个预设（`standard` / `ptc` / `minimal` / `cordis`）原样保留、排序也归宿主。想藏或禁用它们，改宿主的 profile（本例把 `agent-preset-registry.default` 改成 `cordis`，并给三个内置预设加 `disabled: true`），不要改本包。`mps_new` 的兜底预设随之从 `standard` 改成 `prunus`。
 
 ## 一、工具地图
 
@@ -73,7 +75,7 @@
 
 **临时代理已删除（2.3.0，breaking）。** 2.2.0 的 `as_proxy`（更早挂在 `mps_report` 上）能把「发往某会话的消息暂时改投给我」，底层是花名册的 `leaderTemp`。2.3.0 把这条链路整条删掉：没有 `as_proxy`、没有 `leaderTemp`、也没有 `leader_proxy_not_maid`，`mps_send` 的汇报线只看 `createdBy`。旧的 `agent-roster.json` 里若还留着 `leaderTemp`，加载时忽略并丢掉该字段（不报错），层级按 `createdBy` 重新推。运行时改写汇报线的唯一手段是 `mps_set_info`（改 `createdBy` 本身）。
 | `mps_task` | 任务台账：谁在做什么、卡在哪、要谁批准；`where` 看位置、`group` 看分组、`context` 看某条消息前后 | 协调者（六官）；被派活的人在自己还欠着一条需求时也能看 |
-| `mps_new` | 开一个新会话：空白会话走 `mps_new({ message, ... })`，交接单分支走 `mps_new({ from })` | 协调者（六官） |
+| `mps_new` | 开一个新会话：空白会话走 `mps_new({ message, ... })`，交接单分支走 `mps_new({ from })`；不写 `preset` 时用 `prunus`（3.26.0 起，不再落到 `standard`） | 协调者（六官） |
 | `mps_find` | 出处检索：谁做了什么、什么时候做的（`text` 正文 / `actions` 工具调用 / `both`），默认只看 7 天；`mentions`/`interrupted` 仍是卡内模式。**3.16.0 起默认走账本检索**：不再走宿主会话索引、默认窗 7 天、旧参数 `question` 等价 `mode:"text"` | 协调者（六官） |
 | `mps_read` | 读对方最近说了什么（只读，不打扰它）；`full` 能看到调用与思考，`mps_task action:"context"` 也能看上下文 | 协调者（六官） |
 | `mps_expand` | 按 `[evt a–b]` 指针取原始事件（交接单裁剪后回原文看） | 只有分支会话（`forkedFrom` 或交接单记录里对得上） |

@@ -4478,9 +4478,12 @@ function speechCacheKey(messageId, voice, model) {
 
       apply(enabled)
 
-      /* 1.7.0：三个内置预设只从界面隐藏，不禁用。
-         配置层禁用会把 registry.default=standard 和子代理默认预设一起打断，
-         所以这里只动 DOM：设置页按 data-agent-preset-id 隐藏，其它菜单按文案隐藏。 */
+      /* 1.7.0：三个内核预设只从界面隐藏。
+         最早的原因是配置层禁用会连带打断 registry.default=standard 与子代理默认预设；
+         3.24.x 之后默认值已经内收（本机 profile 把 default 改成 cordis 并真禁用了这三个），
+         但这份包不该假定别人的宿主机也改了 profile，所以保留 DOM 兜底：
+         设置页按 data-agent-preset-id 隐藏，其它菜单按 12 种语言的文案隐藏。
+         宿主真禁用时这里匹配不到任何节点，等价于空转；卸载时断开观察器。 */
       ;(() => {
         if (typeof document === 'undefined') return
         const STYLE_ID = 'dsh-zhou-hidden-presets-style'
@@ -4530,6 +4533,9 @@ function speechCacheKey(messageId, voice, model) {
             }
             const observer = new MutationObserver(schedule)
             observer.observe(document.documentElement || document, { childList: true, subtree: true })
+            if (ctx && typeof ctx.effect === 'function') {
+              ctx.effect(() => () => { try { observer.disconnect() } catch (error) {} })
+            }
           }
         } catch (error) {
           /* 隐藏失败不能影响插件正常加载 */

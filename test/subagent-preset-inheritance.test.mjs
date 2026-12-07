@@ -134,15 +134,16 @@ test('the tool description tells the model that omission inherits', () => {
   }
 });
 
-test('the standalone preset-cordis override omits it too', () => {
-  // This row is not an `- insert:` block: it replaces the kernel's own
-  // `preset-cordis` in place, so it is scanned separately.
-  const at = text.indexOf('\n- id: preset-cordis\n');
-  assert.ok(at >= 0, 'the preset-cordis override row exists');
-  const row = text.slice(at);
-  const start = row.indexOf("- id: tool-subagent\n");
-  assert.ok(start >= 0, 'the override declares a tool-subagent entry');
-  const end = row.indexOf('- id: ', start + 10);
-  const entry = row.slice(start, end < 0 ? row.length : end);
-  assert.doesNotMatch(entry, /agentPreset:/u, 'the in-place override must not pin a preset either');
+test('no host preset is overridden any more', () => {
+  // Until 3.24.x this document carried an in-place copy of the kernel's
+  // `preset-cordis` (order 99, 32 plugin rows) purely to move it to the end of
+  // the picker. The user's call is that dsh-zhou leaves the host's presets
+  // alone: no copy, no order override. A re-appearing row would silently
+  // resurrect that maintenance burden, so assert its absence instead.
+  for (const preset of ['cordis', 'standard', 'ptc', 'minimal']) {
+    assert.ok(
+      !new RegExp(`\\n- id: preset-${preset}\\n`, 'u').test(text),
+      `dsh-zhou must not override the host's preset-${preset} row`,
+    );
+  }
 });

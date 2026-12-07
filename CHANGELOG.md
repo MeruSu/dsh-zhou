@@ -1,3 +1,16 @@
+## 3.26.0 — 2026-12-07
+### 改：本包不再覆写宿主预设（删掉 `preset-cordis` 拷贝、order 改 10–16、`mps_new` 兜底改成 `prunus`）
+
+用户原话：「dsh-zhou 里 不要管 cordis 了，不要对宿主的 cordis 进行更改了，我们的那几个预设的 order 改成 10-17 吧」。最终定的是 10–16。
+
+- **删掉那份内核拷贝。** `cordis.patch.yml` 原 1078–1263 行是一份 `- id: preset-cordis` 的整块抄写（32 条插件，只为把 `order` 改到 99），注释里写着「非 insert patch 按 id 整条替换、config 不做深合并」。内核一升版这份拷贝就跟不上，还要人工 `--dump-config` 对齐；现在整块删除，宿主的 `standard` / `ptc` / `minimal` / `cordis` 一个字节都不再动。文件 1264 → 1076 行。
+- **本包七个预设的 `order` 6–12 → 10–16**：`temp` 10、`wisteria` 11、`mutabilis` 12、`orchid` 13、`hydrangea` 14、`begonia` 15、`prunus` 16。空的 1–9 让给宿主预设与历史空号，彼此不抢位。
+- **`mps_new` 的兜底预设 `standard` → `prunus`**（`lib/chief/tools.js` 的 `args.preset ?? 'prunus'`）：本机 profile 已把 `agent-preset-registry.default` 改成 `cordis` 并真禁用了三个内置预设，兜底再指向 `standard` 只会建出打不开的会话。工具描述与 `lib/chief/prompt.js` 里的提示词同步。
+- **`preset-gui-host.js` 的 `FALLBACK_PRESETS`** 去掉了 `standard`（注册表读不到时的兜底候选列表，不再推荐一个已禁用的预设）。
+- **`client.js` 里那段「只藏不禁」的 DOM 兜底保留**，但注释改成现状：本机已经在 profile 层真禁用，这段在宿主真禁用时匹配不到节点、等价空转；别人的宿主机未必改过 profile，所以还留着。顺手补了 `ctx.effect` 卸载时 `observer.disconnect()`——原来那个 `MutationObserver` 从不摘。
+- **测试**：`test/subagent-preset-inheritance.test.mjs` 那条「`preset-cordis` 覆写块必须存在」改成「四个宿主预设块都不许出现」；`test/chief/preset-gui.test.mjs` 的兜底候选期望去掉了 `standard`。
+- **README**：预设表下面补一段 3.26.0 说明（想藏/禁宿主预设去改 profile，别改本包）；`mps_new` 那行写明兜底是 `prunus`；「order 1–5 是空号」改成「10 起排」。
+- 全量逐文件（`node run-shards.mjs 4`）：135 files / 135 pass / 0 bad。
 ## 3.25.3 — 2026-12-07
 ### 改：临时模式显示名 → 「Temp 临时模式」
 
