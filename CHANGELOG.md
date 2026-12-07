@@ -1,3 +1,12 @@
+## 3.25.3 — 2026-12-07
+### 改：临时模式显示名 → 「Temp 临时模式」
+
+用户要求把 `temp` 预设的显示名改成 `Temp 临时模式`。
+
+- `cordis.patch.yml`：`preset-temp` 块的 `config.name` 由 `临时模式` 改成 `Temp 临时模式`（`config.id: temp` 不变，会话里记的预设仍是 `temp`，不改任何已经建好的会话）。文件头「保留的块」注释同步。
+- `README.md`「预设一览」表里 `temp` 的显示名同步；`test/readme-presets.test.mjs` 只对 id 做漂移检查，不受影响。
+- 只改显示名：`description`、persona、工具面（`bash`/`pwsh`、`web_search`/`web_fetch`、`ask_user_question`、`todo_write`、`skill`）、order 6、待清理表行为全都没动。
+- 全仓 `node --test "test/**/*.test.mjs"`：980 tests / 978 pass / 0 fail。
 ## 3.25.2 — 2026-12-07
 ### 修：`temp-queue-host` 一装上就是「异常」——少了一行 `inject`
 

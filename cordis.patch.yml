@@ -21,7 +21,7 @@
 # 重排会动六官的 order，收益（连号好看）远小于风险（已装会话的 order 记忆、文档表格）。
 #
 # 保留的块：
-#   temp       临时模式  order 6
+#   temp       Temp 临时模式  order 6
 #
 # 六官（2026-12-01 立，2026-12-02 定名；id 是花名，中文名照六官分工）：
 #   Wisteria 主脑     order 7    天官冢宰：判断、派活、验收
@@ -44,7 +44,7 @@
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: temp
-        name: 临时模式
+        name: Temp 临时模式
         description: 临时模式：没有固定角色——手边有什么工具就用什么，做不成的事直说；专项活交给对应的预设。
         order: 6
         plugins:
