@@ -93,7 +93,8 @@ test('listing maps the contract and never puts the token anywhere but the query'
   assert.equal(outcome.count, 1)
   assert.equal(outcome.retentionDays, 7)
   assert.deepEqual(outcome.messages[0], {
-    id: 'm1', from: 'a@b.c', to: 'inbox@example', subject: '主题',
+    id: 'm1', from: 'a@b.c', forwardedFrom: '', envelopeFrom: '',
+    to: 'inbox@example', subject: '主题',
     receivedAt: '2026-12-07T08:58:53.480Z', snippet: 'hello', size: 1492, readAt: '',
   })
   const asked = new URL(seen[0])
@@ -160,4 +161,66 @@ test('an unreachable mailbox is a code, and a timeout is its own code', async ()
     },
   })
   assert.equal(timeout.code, 'E_MAIL_TIMEOUT')
+})
+
+test('a Gmail rewrite names the mailbox that forwarded the copy', () => {
+  assert.equal(
+    mail.forwardedFrom('jiao310350+caf_=inbox=ms7.pw@gmail.com', 'Meru <noreply@npmjs.com>'),
+    'jiao310350@gmail.com',
+  )
+  assert.equal(mail.forwardedFrom('someone@else.test', 'real@example.com'), 'someone@else.test')
+  assert.equal(mail.forwardedFrom('', 'real@example.com'), '', 'nothing to derive without an envelope')
+  assert.equal(
+    mail.forwardedFrom('Real <real@example.com>', 'Real <real@example.com>'),
+    '',
+    'an envelope that matches the sender is not a forward',
+  )
+})
+
+test('the listing and a single message both carry envelope and forwarder', async () => {
+  const listing = await mail.mailList(configured, {
+    fetchImpl: stubFetch({
+      ok: true,
+      body: {
+        retentionDays: 7,
+        messages: [{
+          id: 'm1',
+          from_addr: 'Meru <noreply@npmjs.com>',
+          envelope_from: 'jiao310350+caf_=inbox=ms7.pw@gmail.com',
+          to_addr: 'inbox@ms7.pw',
+          subject: 'published',
+          received_at: '2026-12-07T09:59:00Z',
+          snippet: '3.25.0',
+          size: 10,
+          read_at: '',
+        }],
+      },
+    }),
+  })
+  assert.equal(listing.ok, true)
+  assert.equal(listing.messages[0].forwardedFrom, 'jiao310350@gmail.com')
+  assert.equal(listing.messages[0].envelopeFrom, 'jiao310350+caf_=inbox=ms7.pw@gmail.com')
+  assert.equal(listing.messages[0].from, 'Meru <noreply@npmjs.com>')
+
+  const one = await mail.mailRead(configured, 'm1', {
+    fetchImpl: stubFetch({
+      ok: true,
+      body: {
+        message: {
+          id: 'm1',
+          from_addr: 'Meru <noreply@npmjs.com>',
+          envelope_from: 'jiao310350+caf_=inbox=ms7.pw@gmail.com',
+          to_addr: 'inbox@ms7.pw',
+          subject: 'published',
+          received_at: '2026-12-07T09:59:00Z',
+          text: 'body',
+          html: '',
+          attachments: [],
+          read_at: '',
+        },
+      },
+    }),
+  })
+  assert.equal(one.ok, true)
+  assert.equal(one.message.forwardedFrom, 'jiao310350@gmail.com')
 })

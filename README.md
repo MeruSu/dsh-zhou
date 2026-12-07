@@ -94,18 +94,20 @@
 
 **想问一句就走、不留痕迹**，不用另找工具：`mps_new({ message, is_temp: true })` 开一个一次性会话问完即走。
 
-### 信箱（3.25.0 起）
+### 信箱（3.25.0 起；3.25.1 起能看出这封信是不是转发来的）
 
 `mps_mail` 只是**读**：没有发信、没有删信、没有改标签。它认的是一个很小的 HTTP 契约，不认任何具体服务：
 
 ```
 GET {base}/inbox?token=<token>&limit=<n>&unread=1
-    → { ok: true, retentionDays: 7, messages: [{ id, from_addr, to_addr, subject,
-                                                 received_at, snippet, size, read_at }] }
+    → { ok: true, retentionDays: 7, messages: [{ id, from_addr, envelope_from, to_addr,
+                                                 subject, received_at, snippet, size, read_at }] }
 GET {base}/message/<id>?token=<token>
-    → { ok: true, message: { id, from_addr, to_addr, subject, received_at,
+    → { ok: true, message: { id, from_addr, envelope_from, to_addr, subject, received_at,
                              text, html, attachments, read_at } }
 ```
+
+`from_addr` 是 `From` 头里的真实发件人，`envelope_from` 是收信时的信封地址——转发会改写后者、保留前者，所以两处一起看才分得清「谁写的」和「谁转过来的」。
 
 任何说这个形状的东西都能用（Cloudflare Email Routing + D1 的 worker、自建 Node 服务、别的邮件 API 中转，都行）。**插件里不带域名、不带令牌、不带服务名**，三层配置按优先级取第一个非空值：
 
@@ -118,6 +120,8 @@ GET {base}/message/<id>?token=<token>
 空字符串当作「这一层不说话」，不会把下层填好的值清掉。什么都没配时工具回 `E_MAIL_NOT_CONFIGURED`，不碰网络。失败码：`E_MAIL_NOT_CONFIGURED` / `E_MAIL_BAD_REQUEST` / `E_MAIL_UNREACHABLE` / `E_MAIL_TIMEOUT` / `E_MAIL_NOT_JSON` / `E_MAIL_HTTP_<status>`；错误信息里的令牌一律替换成 `<token>`。
 
 宿主侧不需要重启：每次调用都重读 `mail.json`。
+
+读出来的每封都带三个发件相关字段：`from`（真实发信人）、`envelopeFrom`（信封原样）、`forwardedFrom`（**转发这个副本的邮箱**，不是转发件时为空串）。`forwardedFrom` 认得 Gmail 的 `你+caf_=收件箱=域名@gmail.com` 改写，能还原成 `你@gmail.com`；别的转发方只要信封和 `From` 不同，就如实回信封地址。列表里显示成 `发件人（转自 xxx）`，单封详情多一行 `转自: xxx`。
 
 ### 会话标题旁的预设切换（3.23.0 起）
 

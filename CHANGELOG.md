@@ -1,3 +1,12 @@
+## 3.25.1 — 2026-12-07
+### `mps_mail`：看得到「这封信是从哪个邮箱转过来的」
+
+用户的原话：「用这个工具 我觉得需要看到这个它是从哪个邮箱转发过来的 然后真正的发信者是谁」。3.25.0 只会回一个发件人，而转发会把两件事叠在一起、只露出后一件：Gmail 转发时把信封改写成 `你+caf_=收件箱=域名@gmail.com`，同时把真实发件人留在 `From` 头里。旧实现优先取信封，于是 `mps_mail` 显示的是 `jiao310350+caf_=inbox=ms7.pw@gmail.com` 这种地址——既不是发信人，也不是能读懂的转发方。
+
+- **服务端（`Cloudflare/meru-mail/worker.js`，已部署）**：收信时同时解出 `From` 头和信封地址，`from_addr` 存 Header 发件人（解不出来的 MIME 编码词会先解码），新增 `envelope_from` 列；另存 `headers_json`，只留 `from / reply-to / return-path / sender / x-google-original-from / x-qq-forward` 这几项、每项 300 字符。D1 表 `messages` 已 `ALTER TABLE` 加这两列。
+- **工具（`lib/chief/mail.js`）**：新增 `forwardedFrom(envelopeFrom, from)`——识别 Gmail 的 `+caf_` 改写并还原成 `local@domain`；信封与发件人不同时回信封地址；两者相同或都没有时回空串（表示「不是转发来的」）。旧行只有信封、没有 `envelope_from`，所以这个函数同时检查两处，历史邮件也能看出转发方。`mailList` / `mailRead` 现在都带 `forwardedFrom`、`envelopeFrom` 两个字段。
+- **渲染（`lib/chief/tools.js`）**：单封详情多一行 `转自: <邮箱>`；列表在发件人后面追加 `（转自 <邮箱>）`，两者都只在这封信确实是转发件时出现。
+- 测试：`test/mail.test.mjs` 8 → 10 条（Gmail 改写还原、信封与发件人一致时不算转发、列表与单封都带这两个字段）。全仓 `node --test "test/**/*.test.mjs"`：978 tests / 976 pass / 0 fail。
 ## 3.25.0 — 2026-12-07
 ### `mps_mail`：读信的工具，毛坯，配置在配置里
 
