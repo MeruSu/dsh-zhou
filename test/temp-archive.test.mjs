@@ -60,6 +60,68 @@ test('a subagent is enrolled as subagent, even when its preset is not temp', asy
   }
 });
 
+test('a Session instance (the shape the Host really sends) enrolls a subagent', async () => {
+  // `session/created` hands the listener a Session, not a flat payload: the id
+  // is `session.id` and everything else lives on `session.header`. Before
+  // 3.24.x this test did not exist and the hook read a shape the Host never
+  // sends, so no subagent was ever enrolled even though the rule was right.
+  const { file, cleanup } = scratch();
+  try {
+    const reason = await recordCreated({
+      file,
+      payload: {
+        id: 's-real',
+        header: {
+          version: 4,
+          id: 's-real',
+          createdAt: at(2026, 12, 7),
+          cwd: 'C:/work',
+          isSeeded: false,
+          origin: 'subagent',
+          parentSession: 's-parent',
+          agentPreset: 'prunus',
+        },
+      },
+      logger,
+    });
+    assert.equal(reason, 'subagent');
+    const table = await readPending(file);
+    assert.deepEqual(table.entries.map((entry) => [entry.sessionId, entry.reason]), [['s-real', 'subagent']]);
+  } finally {
+    cleanup();
+  }
+});
+
+test('a Session instance with the temp preset is enrolled as preset-temp', async () => {
+  const { file, cleanup } = scratch();
+  try {
+    const reason = await recordCreated({
+      file,
+      payload: { id: 's-real-temp', header: { id: 's-real-temp', isSeeded: false, agentPreset: 'temp' } },
+      logger,
+    });
+    assert.equal(reason, 'preset-temp');
+  } finally {
+    cleanup();
+  }
+});
+
+test('a plain Session instance (no origin, no parent, no temp) stays out of the queue', async () => {
+  const { file, cleanup } = scratch();
+  try {
+    const reason = await recordCreated({
+      file,
+      payload: { id: 's-real-plain', header: { id: 's-real-plain', isSeeded: false, agentPreset: 'prunus' } },
+      logger,
+    });
+    assert.equal(reason, '');
+    const table = await readPending(file);
+    assert.deepEqual(table.entries, []);
+  } finally {
+    cleanup();
+  }
+});
+
 test('an ordinary Session is never enrolled just for being created', async () => {
   const { file, cleanup } = scratch();
   try {

@@ -467,6 +467,10 @@ export async function sweepOnce({ ctx, settings, now, logPath, pendingFile, logg
       continue;
     }
 
+    // Two exits, by design (3.1.0, CHANGELOG.md:1306-1325): the queue only says WHO
+    // may be cleaned; a plain temporary Session is archived (recoverable), while a
+    // subagent goes through the same removal path `mps_remove` uses. Deleting a
+    // subagent is the documented rule, not an accident — do not fold it into archive.
     const parentId = entry.reason === 'subagent' || parentOf(item, agent) !== ''
       ? parentOf(item, agent)
       : '';
@@ -534,19 +538,34 @@ export async function sweepOnce({ ctx, settings, now, logPath, pendingFile, logg
  * @returns {Promise<string>} the reason written, or '' when nothing was written.
  */
 export async function recordCreated({ file, payload, logger }) {
+  // `session/created` hands the listener a Session instance: the id is
+  // `session.id` and origin/parent/preset live on `session.header`. The flat
+  // shape below is kept for `mps_new`, which calls this hook by hand and knows
+  // those values before a header exists. Reading only the flat shape is what
+  // made "a subagent is in the table by default" dead code until 3.24.x: the
+  // rule was right, the input it matched against was never sent.
+  const header = payload?.header !== null && typeof payload?.header === 'object'
+    ? payload.header
+    : payload?.session?.header !== null && typeof payload?.session?.header === 'object'
+      ? payload.session.header
+      : {};
   const sessionId = typeof payload?.sessionId === 'string'
     ? payload.sessionId
     : typeof payload?.session?.id === 'string'
       ? payload.session.id
-      : typeof payload?.id === 'string' ? payload.id : '';
+      : typeof payload?.id === 'string'
+        ? payload.id
+        : typeof header.id === 'string' ? header.id : '';
   if (sessionId === '') return '';
   const preset = typeof payload?.agentPreset === 'string'
     ? payload.agentPreset
-    : typeof payload?.session?.header?.agentPreset === 'string' ? payload.session.header.agentPreset : '';
+    : typeof header.agentPreset === 'string' ? header.agentPreset : '';
   const parent = typeof payload?.parentSession === 'string'
     ? payload.parentSession
-    : typeof payload?.session?.header?.parentSession === 'string' ? payload.session.header.parentSession : '';
-  const origin = typeof payload?.origin === 'string' ? payload.origin : '';
+    : typeof header.parentSession === 'string' ? header.parentSession : '';
+  const origin = typeof payload?.origin === 'string'
+    ? payload.origin
+    : typeof header.origin === 'string' ? header.origin : '';
   const reason = origin === 'subagent' || parent !== ''
     ? 'subagent'
     : preset === 'temp' ? 'preset-temp' : '';

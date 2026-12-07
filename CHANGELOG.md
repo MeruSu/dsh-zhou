@@ -1,3 +1,19 @@
+## 3.24.0 — 2026-12-07
+### 子智能体从来没进过临时队列：读错了载荷，测试喂的也是假形状
+
+用户的报障原话：「现在拉出来的子智能体好像不会自动进入 temp 队列，看看是怎么回事，怎么修」。3.1.0 的规则是「进表三条路：预设是 `temp`、`mps_new` 带 `is_temp`、是子智能体」，实现也在，但**子智能体那条从头到尾是死代码**：`session/created` 交给监听器的是 `Session` 实例，id 在 `session.id`、来源在 `session.header.origin` / `header.parentSession`，而 `recordCreated` 读的是 `payload.sessionId` / `payload.origin` / `payload.session.header.*` 这种扁平形状，一个字段都命中不了 → `reason` 一直是空 → 直接 return，不写表。真库 `storages/temp-pending.json` 至今只有一条 `is-temp`，历史上从没出现过 `reason: "subagent"`。
+
+测试之所以一直是绿的，是因为它按扁平的假形状喂：`test/temp-archive.test.mjs` 里那两条「`session/created` only sees preset and parent」的用例编码的是内核**不会发送**的形状——测试和实现对错了同一本说明书。
+
+- **`temp-archive.js` 的 `recordCreated` 归一两种形状**：`header` 依次取 `payload.header` → `payload.session.header` → `{}`；`sessionId` 取 `payload.sessionId | payload.session.id | payload.id | header.id`；`preset` / `parentSession` / `origin` 都回退到 `header.*`。扁平形状保留，因为 `mps_new` 是手调这个钩子、那时还没有 header。
+- **删除路径一行没动。** 我一度按 1.0.29 的旧口径（CHANGELOG.md:2721「闲置 3 小时归档」）要把子智能体并回归档，用户在 m13936 纠正：原做法就是「主对话归档、子对话 `mps_remove`」，3.1.0（CHANGELOG.md:1306-1325）写得很清楚——表只决定「谁有资格被清」，出口仍分两条。已回退，只在 `sweepOnce` 的 `parentId` 分支上方补了一段注释说明这两个出口是设计、别折成一个。
+- **新增 `temp-queue-host.js`（row id `temp-queue-host`）**：`GET /meru-temp/state?id=` 回 `{ok,temp,reason,addedAt,minutes,idleHours,sweepMinutes,enabled,source:'host'}`，表读不出来回 503 `E_TEMP_TABLE_UNREADABLE`；`POST /meru-temp/mark {sessionId,temp,minutes?}` 走 `addPending(reason:'manual')` / `removePending`，写失败回 503 并回传原因。它自己没有策略：谁进表由 `recordCreated` 定，谁出表由 `sweepOnce` 定。
+- **客户端胶囊改成问宿主**：以前只写 `localStorage`（浏览器那一半的镜像），于是「点永久会话」只删了本地标记、宿主队列里的行还在，扫一次照样清；反过来宿主进表的会话（子智能体、`temp` 预设）也永远显示成永久。现在先 `GET /meru-temp/state` 再画图标，写通宿主才翻态；宿主拒绝时面板不关、显示「没写进宿主：<原因>」，宿主不应答显示「宿主没有应答，显示的是上次的缓存」。计时文案用宿主回的 `idleHours`，不再写死 3 小时。
+- **`cordis.patch.yml` 第 13 个 insert**：`temp-queue-host`，挂在 `speak-host` 后面；没有这一段 `/meru-temp/*` 不会注册，胶囊会一直是降级态（会明说，不假装修好）。
+- **测试**：`test/temp-archive.test.mjs` 的真实形状三条（Session 实例里子智能体进表 / `temp` 预设进表 / 无来源无父无 temp 不进表）——修 `recordCreated` 前 `pass 12 / fail 2`，修完 `pass 14 / fail 0`。`test/chief/temp-sweep.test.mjs` 新增分流守卫「子智能体走 REMOVED、普通临时会话走 ARCHIVED」（反证：把 `parentId` 改成 `''` 后该文件 `pass 8 / fail 5`，还原 `pass 13 / fail 0`）。新增 `test/temp-queue-host.test.mjs`（8 条，直接调 handler 并核对 `temp-pending.json` 真的多/少那一行）与 `test/temp-capsule-wiring.test.mjs`（5 条，钉住「点击先问宿主」「`setTemp(next)` 先翻后写不许再出现」「拒绝要显示」）。
+- 两处 insert 计数守卫 12 → 13（`test/subagent-presets.test.mjs`、`test/subagent-preset-inheritance.test.mjs`）。全量 **133 文件 / 133 pass / 0 fail**。
+- 已知边界：修好后第一轮扫盘开始干活，但**表外的老会话不会被回填**（3.1.0 的「只认表」就是为这个），所以历史上那批闲置子会话不会突然被删；只有从这版起新建的子智能体才进表。表里现有唯一一条 `is-temp`（`session-629c1e2d`，AssetsMutabilis 工作区的临时会话）闲置满 3 小时且不在跑、inbox 干净时会走归档。
+
 ## 3.23.0 — 2026-12-07
 ### 会话标题旁点一下就能换预设
 

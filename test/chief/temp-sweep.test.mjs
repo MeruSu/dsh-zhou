@@ -297,6 +297,45 @@ test('a subagent whose parent ledger cannot be read is not half-removed', async 
   }
 });
 
+test('a subagent takes the removal path while a plain temporary Session is archived (3.1.0 split)', async () => {
+  const { home, cleanup } = withHome();
+  try {
+    const pendingFile = table.pendingPath(home);
+    const logPath = join(home, 'storages', 'sweep.log');
+    writeTable(pendingFile, [
+      { sessionId: 's-sub', addedAt: 1, reason: 'subagent' },
+      { sessionId: 's-plain', addedAt: 1, reason: 'preset-temp' },
+    ]);
+    const agents = new Map([
+      ['s-sub', { status: 'idle', inbox: { nextTurn: [], nextStep: [] } }],
+      ['s-plain', { status: 'idle', inbox: { nextTurn: [], nextStep: [] } }],
+    ]);
+    const { ctx, archivedCalls } = hostStub({
+      items: [row('s-sub', { parentSession: 's-parent' }), row('s-parent', { agentPreset: 'wisteria' }), row('s-plain')],
+      agents,
+    });
+
+    const outcome = await archive.sweepOnce({
+      ctx,
+      settings: archive.normalizeConfig({}),
+      now: Date.now() + 100 * HOUR,
+      logPath,
+      pendingFile,
+    });
+
+    assert.deepEqual(archivedCalls, ['s-plain'], 'only the plain temporary Session is archived');
+    assert.equal(outcome.archived, 1);
+    const log = readFileSync(logPath, 'utf8');
+    // The subagent never reaches the archive call: with no readable parent ledger the
+    // removal path fails loudly (REMOVE-FAIL), which is what proves it took that path.
+    assert.match(log, /ARCHIVED\tsession=s-plain/);
+    assert.match(log, /REMOVE-FAIL\tsession=s-sub/);
+    assert.doesNotMatch(log, /ARCHIVED\tsession=s-sub/);
+  } finally {
+    cleanup();
+  }
+});
+
 test('a removal that keeps failing is given up on, and says so', async () => {
   const { home, cleanup } = withHome();
   try {

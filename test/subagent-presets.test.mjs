@@ -29,11 +29,13 @@ const ROSTER = ['begonia', 'hydrangea', 'mutabilis', 'orchid', 'prunus', 'temp',
 
 function blocks() {
   const parts = text.split('\n- insert:\n');
-  // Twelve top-level inserts: seven preset blocks plus temp-archive, the bare
-  // client row, the usage host row, the speech host row and the preset-gui row.
+  // Thirteen top-level inserts: seven preset blocks plus temp-archive, the bare
+  // client row, the usage host row, the speech host row, the preset-gui row and
+  // the temp-queue host row (3.24.0: /meru-temp/state|mark — the capsule asks the
+  // Host instead of trusting its own localStorage mirror).
   // The bare row is named by the bare package specifier, which is what lets
   // dsh-client-modules attach client.js, and its module is graph-host.js.
-  assert.equal(parts.length - 1, 12, 'the patch document has twelve top-level inserts (seven presets plus five host rows)');
+  assert.equal(parts.length - 1, 13, 'the patch document has thirteen top-level inserts (seven presets plus six host rows)');
   return parts.slice(1).map((chunk) => {
     const id = (chunk.match(/^ {4}- id: preset-([\w-]+)/m) ?? [])[1];
     // `preset-*` is the preset block namespace; a host row must never be read as

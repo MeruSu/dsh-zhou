@@ -2747,12 +2747,14 @@ function speechCacheKey(messageId, voice, model) {
 
       const TEMP_STYLE_ID = 'meru-temp-capsule-style'
       /* The Host owns the real cleanup table (`storages/temp-pending.json`, written by
-         the mps_keep / mps_temp tools). This browser half has no route into that table:
-         the plugin registers no HTTP endpoint for it and no remote namespace exposes
-         those tools, so the capsule keeps a per-Session mirror in localStorage. A
-         Session nobody has touched reads as permanent, and a choice made in the panel
-         survives a reload. It is a mirror, not the table itself. */
+         `session/created` and the mps_keep / mps_temp tools, read by the sweeper). This
+         half asks the Host through `/meru-temp/state`; the localStorage map is only the
+         last answer it heard, so a reload, a second browser or a subagent enrolled by the
+         Host all read the same truth. When the Host does not answer the panel says so
+         instead of pretending the Session is permanent. */
       const TEMP_STORE_KEY = 'meru-preset.temp-sessions.v1'
+      const TEMP_STATE_URL = '/meru-temp/state'
+      const TEMP_MARK_URL = '/meru-temp/mark'
 
       /* The capsule lives in the composer's ambient row, next to the workspace chip: it
          borrows that row's quiet typography (no border, no fill, no fixed height) and
@@ -2782,6 +2784,9 @@ function speechCacheKey(messageId, voice, model) {
         '.mtc-opt-note{color:var(--dsh-text-secondary,#666);font-size:11.5px;line-height:1.5}',
         '.mtc-check{flex:0 0 auto;margin-top:2px;color:var(--dsh-accent,#3b82f6);opacity:0}',
         '.mtc-opt[aria-checked="true"] .mtc-check{opacity:1}',
+        /* Only ever shown when the Host refused the write or did not answer: the panel
+           must not look like a successful toggle it never made. */
+        '.mtc-note{padding:6px 8px 4px;color:#B4543E;font-size:11.5px;line-height:1.5}',
       ].join('\n')
 
       let tempStyleDisposer
@@ -2816,6 +2821,65 @@ function speechCacheKey(messageId, voice, model) {
         else delete marks[sessionId]
         try { localStorage.setItem(TEMP_STORE_KEY, JSON.stringify(marks)) } catch (error) {}
       }
+
+      /* Ask the Host whether this Session is in the cleanup queue. `offline: true` means
+         the Host did not answer and the answer below is the cached mirror — the caller
+         must say that out loud rather than show a confident "permanent". */
+      const tempStateOf = async (sessionId) => {
+        try {
+          const res = await fetch(TEMP_STATE_URL + '?id=' + encodeURIComponent(sessionId), { cache: 'no-store' })
+          const body = await res.json()
+          if (body && body.ok === true) {
+            writeTempSession(sessionId, body.temp === true)
+            return {
+              temp: body.temp === true,
+              reason: typeof body.reason === 'string' ? body.reason : '',
+              idleHours: typeof body.idleHours === 'number' ? body.idleHours : 3,
+              source: 'host',
+              offline: false,
+            }
+          }
+          return {
+            temp: isTempSession(sessionId),
+            reason: '',
+            idleHours: 3,
+            source: 'cache',
+            offline: true,
+            error: body && typeof body.message === 'string' ? body.message : '宿主没有回答',
+          }
+        } catch (error) {
+          return {
+            temp: isTempSession(sessionId),
+            reason: '',
+            idleHours: 3,
+            source: 'cache',
+            offline: true,
+            error: error && error.message ? error.message : String(error),
+          }
+        }
+      }
+
+      /* Write the choice to the Host. A local-only mark used to leave the queue row in
+         place, so the sweeper deleted a Session the panel called permanent; the Host
+         write is the one that counts, and a refusal is reported, not swallowed. */
+      const tempMarkOf = async (sessionId, temp) => {
+        try {
+          const res = await fetch(TEMP_MARK_URL, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ sessionId, temp }),
+          })
+          const body = await res.json()
+          if (body && body.ok === true) {
+            writeTempSession(sessionId, body.temp === true)
+            return { ok: true, temp: body.temp === true, idleHours: typeof body.idleHours === 'number' ? body.idleHours : 3 }
+          }
+          return { ok: false, error: body && typeof body.message === 'string' ? body.message : '宿主拒绝了这次修改' }
+        } catch (error) {
+          return { ok: false, error: error && error.message ? error.message : String(error) }
+        }
+      }
+
 
       /* Hand-drawn artwork (no icon pack): flat-topped shield with a centre seam, and an
          hourglass whose waist is pinched to a point. Both share one 16-unit viewBox and
@@ -2860,6 +2924,8 @@ function speechCacheKey(messageId, voice, model) {
         const sessionId = snapshot.sessionId
         const [open, setOpen] = React.useState(false)
         const [temp, setTemp] = React.useState(false)
+        const [idleHours, setIdleHours] = React.useState(3)
+        const [note, setNote] = React.useState('')
         const [anchor, setAnchor] = React.useState(null)
         const rootRef = React.useRef(null)
         const panelRef = React.useRef(null)
@@ -2869,6 +2935,15 @@ function speechCacheKey(messageId, voice, model) {
         React.useEffect(() => {
           setOpen(false)
           setTemp(isTempSession(sessionId))
+          setNote('')
+          let alive = true
+          void tempStateOf(sessionId).then((answer) => {
+            if (!alive) return
+            setTemp(answer.temp === true)
+            if (typeof answer.idleHours === 'number' && answer.idleHours > 0) setIdleHours(answer.idleHours)
+            setNote(answer.offline ? '宿主没有应答，显示的是上次的缓存' : '')
+          })
+          return () => { alive = false }
         }, [sessionId])
 
         /* Opening it without a way out would trap the pointer, so both doors close it:
@@ -2910,9 +2985,18 @@ function speechCacheKey(messageId, voice, model) {
 
         const pick = (next) => {
           if (state.disabled) return
-          setTemp(next)
-          writeTempSession(sessionId, next)
-          setOpen(false)
+          setNote('')
+          void tempMarkOf(sessionId, next).then((answer) => {
+            if (answer.ok !== true) {
+              // Keep the panel open: the choice did NOT land, and saying so is the
+              // only honest outcome (the old code flipped the icon and wrote nothing).
+              setNote('没写进宿主：' + answer.error)
+              return
+            }
+            setTemp(answer.temp === true)
+            if (typeof answer.idleHours === 'number' && answer.idleHours > 0) setIdleHours(answer.idleHours)
+            setOpen(false)
+          })
         }
 
         const capsule = e('button', {
@@ -2921,7 +3005,7 @@ function speechCacheKey(messageId, voice, model) {
           disabled: state.disabled,
           title: state.disabled
             ? state.reason
-            : state.temp ? '临时会话：闲置 3 小时后自动归档' : '永久会话：永不自动清理',
+            : state.temp ? '临时会话：闲置 ' + idleHours + ' 小时后自动清理' : '永久会话：永不自动清理',
           'aria-label': state.label,
           'aria-haspopup': 'menu',
           'aria-expanded': state.disabled ? undefined : open,
@@ -2949,7 +3033,8 @@ function speechCacheKey(messageId, voice, model) {
           style: anchor ? { left: anchor.left + 'px', bottom: anchor.bottom + 'px' } : undefined,
         },
           option('keep', false, '永久会话', '永不自动清理', TempShieldIcon),
-          option('temp', true, '临时会话', '闲置 3 小时后自动归档', TempHourglassIcon)) : null
+          option('temp', true, '临时会话', '闲置 ' + idleHours + ' 小时后自动清理', TempHourglassIcon),
+          note ? e('div', { className: 'mtc-note' }, note) : null) : null
 
         const panel = panelBody && tempPortal && typeof document !== 'undefined' && document.body
           ? tempPortal(panelBody, document.body)

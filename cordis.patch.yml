@@ -1040,6 +1040,14 @@
     - id: speak-host
       name: dsh-zhou/speak-host
 
+# 3.24.0 临时队列的宿主真源：GET /meru-temp/state?id= 、POST /meru-temp/mark。
+# 胶囊以前只写 localStorage（浏览器那一半的镜像），宿主表里没动，扫一次照样清；
+# 加了这条 row，胶囊先问宿主、写得进去才翻图标，localStorage 降级成缓存。
+# 读的仍是 lib/chief/temp-pending.js 那张表，没有第二份权威。
+- insert:
+    - id: temp-queue-host
+      name: dsh-zhou/temp-queue-host
+
 # 会话标题旁的预设切换表单：只给本机浏览器用，写入走 lib/chief/preset-apply.js。
 # 调用者是人，所以不受 E_PRESET_SELF 限制；但「目标在跑一轮就不写」保留，改成
 # 最多退避 30 秒，超时明确失败且零写入。core 由同目录的 chief 插件提供。
