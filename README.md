@@ -88,10 +88,36 @@
 | `mps_now` | 要精确时间、跨日算时间时取一次（常规对话上下文里已有一行时间） | 所有预设 |
 | `mps_memo` | 读写本会话自己的备忘录：不传 `content` 是读，传了是整份替换（先校验后落盘，超限报错不裁） | 所有预设 |
 | `mps_info` | 工具不见了/刚装新版时先读它：哪个 pid、什么时候启的、跑的哪个版本、这一轮手上有多少工具 | 所有预设 |
+| `mps_mail` | 读配置好的信箱：不带参数列最新几封、`unread: true` 只看未读、`id` 读一封全文（读即标记已读）。**插件里没有域名也没有令牌**，地址与令牌都在配置里（见下节） | 所有预设 |
 
 一次性跑腿用 `subagent`（如果对你有这一项），别为一次小事拉常驻席位。
 
 **想问一句就走、不留痕迹**，不用另找工具：`mps_new({ message, is_temp: true })` 开一个一次性会话问完即走。
+
+### 信箱（3.25.0 起）
+
+`mps_mail` 只是**读**：没有发信、没有删信、没有改标签。它认的是一个很小的 HTTP 契约，不认任何具体服务：
+
+```
+GET {base}/inbox?token=<token>&limit=<n>&unread=1
+    → { ok: true, retentionDays: 7, messages: [{ id, from_addr, to_addr, subject,
+                                                 received_at, snippet, size, read_at }] }
+GET {base}/message/<id>?token=<token>
+    → { ok: true, message: { id, from_addr, to_addr, subject, received_at,
+                             text, html, attachments, read_at } }
+```
+
+任何说这个形状的东西都能用（Cloudflare Email Routing + D1 的 worker、自建 Node 服务、别的邮件 API 中转，都行）。**插件里不带域名、不带令牌、不带服务名**，三层配置按优先级取第一个非空值：
+
+| 层 | 写在哪 | 用途 |
+|---|---|---|
+| 插件配置 | `cordis.patch.yml` 里 chief 那条 row 的 `config.mail` | 给整个 profile 钉一个地址；**不要把令牌写这里**——这个仓库是公开的 |
+| 配置文件 | `<DSH_HOME>/dsh-zhou/mail.json` | 令牌放这儿：`{"base":"https://…","token":"…","retentionDays":7,"timeoutMs":15000}` |
+| 环境变量 | `MERU_MAIL_BASE` / `MERU_MAIL_TOKEN` | 临时覆盖、CI |
+
+空字符串当作「这一层不说话」，不会把下层填好的值清掉。什么都没配时工具回 `E_MAIL_NOT_CONFIGURED`，不碰网络。失败码：`E_MAIL_NOT_CONFIGURED` / `E_MAIL_BAD_REQUEST` / `E_MAIL_UNREACHABLE` / `E_MAIL_TIMEOUT` / `E_MAIL_NOT_JSON` / `E_MAIL_HTTP_<status>`；错误信息里的令牌一律替换成 `<token>`。
+
+宿主侧不需要重启：每次调用都重读 `mail.json`。
 
 ### 会话标题旁的预设切换（3.23.0 起）
 

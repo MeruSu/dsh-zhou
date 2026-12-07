@@ -1,3 +1,16 @@
+## 3.25.0 — 2026-12-07
+### `mps_mail`：读信的工具，毛坯，配置在配置里
+
+用户的原话：「就叫 mps_mail，但是封装得做好，有一定的通用性，插件应该是个毛坯，域名 token 之类的应该是存到插件的配置里 而不是封到插件里」。所以这一个新工具是**纯读取**：没有发信、没有删信、没有改标签，只有「列最近的几封」「读某一封的全文」。它认的是一个很小的 HTTP 契约（`GET {base}/inbox`、`GET {base}/message/<id>`），不认任何具体服务——Cloudflare Worker、自建 Node 服务、任何邮件 API 中转，只要回那个形状就能用。
+
+- **新增 `lib/chief/mail.js`（零依赖，不 import 任何东西）**：`MAIL_DEFAULTS` = `{base:'', token:'', retentionDays:7, timeoutMs:15000}`；`normalizeMailConfig(raw, fallback)` / `readMailConfig({home, config, env})` / `mailConfigured(settings)` / `mailList(settings, {limit, unread, fetchImpl})` / `mailRead(settings, id, {fetchImpl})`。
+- **三层配置，按优先级取第一个非空值**：`cordis.patch.yml` 里 chief 那条 row 的 `config.mail` > `<DSH_HOME>/dsh-zhou/mail.json` > 环境变量 `MERU_MAIL_BASE` / `MERU_MAIL_TOKEN`。**空字符串等于「这一层不说话」**（`trimmed(x) || fallback.x`），否则插件自带的 `base:''` 会把文件里填好的地址清成空——这条是 3.25.0 里最容易踩的坑。
+- **令牌不进插件、不进仓库**：`mail.json` 在 DSH 家目录下；README 明说「这个仓库是公开的」，不要把 token 写进 `cordis.patch.yml`。所有错误文本里 token 一律 `redact()` 成 `<token>`。
+- **失败码闭集**：`E_MAIL_NOT_CONFIGURED`（什么都没配，压根不碰网络）/ `E_MAIL_BAD_REQUEST` / `E_MAIL_UNREACHABLE` / `E_MAIL_TIMEOUT` / `E_MAIL_NOT_JSON` / `E_MAIL_HTTP_<status>`。宿主不需要重启，每次调用都重读 `mail.json`。
+- **`config.js`**：`DEFAULT_CONFIG.mail` 留空并注释说明「不要在包里钉端点」；`normalizeConfig` 走 `normalizeMailConfig`。
+- **`tools.js`**：`mps_mail` 挂在 `mps_now` 之后，`when: () => true`（所有预设可见）；参数 `id?` / `unread?` / `limit?`（1..100），读全文即由服务端标记已读。
+- **`cordis.patch.yml` 一行没动**：工具挂在既有的 chief row 上，不需要新 insert，也不该为它加 row——插件是毛坯，接线由配置决定。
+- **测试**：新增 `test/mail.test.mjs` 8 条（未配置即拒绝 / 三层分层与空串不清值 / base 归一 / 列表映射与 limit 夹取、令牌只出现在 query / `unread` 旗标 / 读全文与 id 转义 / 拒绝码不回显令牌 / 不可达与超时）。`test/chief.test.mjs` 三处计数随新工具更新（20 → 21、协调者 19 → 20，`tools.js` 指纹断言 20 → 21）。
 ## 3.24.0 — 2026-12-07
 ### 子智能体从来没进过临时队列：读错了载荷，测试喂的也是假形状
 
