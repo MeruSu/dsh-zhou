@@ -1,3 +1,12 @@
+## 3.25.2 — 2026-12-07
+### 修：`temp-queue-host` 一装上就是「异常」——少了一行 `inject`
+
+用户在插件列表里看到 `dsh-zhou/temp-queue-host` 标红，原因是 `cannot get property "webServer" without inject`。
+
+- 成因：这个模块在 `apply()` 里用 `ctx.webServer.register(...)` 挂 `/meru-temp/state`、`/meru-temp/mark` 两条路由，却没有声明 `export const inject = ['webServer']`。Cordis 在读取未声明的服务时直接抛错，于是 **整条 row 一 apply 就失败**：列表里显示异常，两条路由根本没注册。3.24.0 起带的这个毛病因此是「静默降级」——胶囊问不到宿主，退回 `localStorage` 那套旧镜像，看起来像没写进去，实际是宿主侧压根没起来。
+- 修法：补 `export const inject = ['webServer']`（与 `speak-host.js`、`preset-gui-host.js` 一致）。没有改任何路由逻辑，也不动 `lib/chief/temp-pending.js` 那张表。
+- 新增 `test/host-inject.test.mjs`：**逐个扫描包根下导出 `apply` 的宿主入口**，把源码里出现的 `ctx.<service>` 与它自己声明的 `inject` 对一遍，缺一个就点名报出来（`webServer / sessionController / workspaceRegistry / tools / slots / compaction / agentPresets / sessions / commands / prompt / contextMenus`）。注释和 `*` 开头的说明行不算读取。另有一条专门钉住这次的回归：`temp-queue-host.js` 必须声明 `webServer`。
+- 全仓 `node --test "test/**/*.test.mjs"`：980 tests / 978 pass / 0 fail（新增 2 条）。
 ## 3.25.1 — 2026-12-07
 ### `mps_mail`：看得到「这封信是从哪个邮箱转过来的」
 

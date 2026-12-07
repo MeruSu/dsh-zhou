@@ -78,6 +78,16 @@ async function entryOf(file, sessionId) {
   return { table, entry: table.entries.find((row) => row.sessionId === sessionId) };
 }
 
+/**
+ * The routes live on the host's web server, so the service must be named here.
+ *
+ * Cordis refuses `ctx.webServer` from a plugin that does not declare it —
+ * "cannot get property `webServer` without inject" — and the Host then shows
+ * this row as 异常 while every route silently stays unregistered. 3.24.0 shipped
+ * without this line; the capsule kept falling back to `localStorage`.
+ */
+export const inject = ['webServer'];
+
 export function apply(ctx) {
   const home = homeOf();
   const file = pendingPath(home || process.cwd());
