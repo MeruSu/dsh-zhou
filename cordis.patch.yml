@@ -1074,3 +1074,12 @@
 - insert:
     - id: meru-usage-host
       name: dsh-zhou/usage-host
+
+# 3.27.0 提权审批（从 dsh-approval-router 0.4.1 并进来）。
+# 三级：规则文件直接放行/拒绝 → 审批会话裁决 → 交回用户。
+# 审批人指针：<DSH_HOME>/session-core/approver.json（与 mainbrain.json 并排）
+#   { "approverId": "session-...", "timeoutMs": 600000, "enabled": true }
+# 规则：<DSH_HOME>/approval-router/rules.json；审计：同目录 audit.log。改完即生效。
+- insert:
+    - id: approval-host
+      name: dsh-zhou/approval-host

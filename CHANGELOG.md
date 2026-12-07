@@ -1,4 +1,14 @@
-## 3.26.0 — 2026-12-07
+## 3.27.0 — 2026-12-08
+### 加：提权审批并进本包（`dsh-zhou/approval-host`）+ 审批人指针 `approver.json`
+
+用户原话：「行 吧这个插件整合进我们的dsh-zhou吧 审批会话给个审批指针吧 类似于我们的主脑指针 我们的审批会话是 session-auditor-begonia-lead」，并问「审批发起会不会自动唤醒审批会话？」——会，见下。
+
+- **为什么是复制而不是依赖。** 独立的 `dsh-approval-router` 与本包同时装会各自挂一次 `approval/request`：同一个提权弹两次、规则和指针各读一份。做法是把 0.4.1 的实现整份复制成 `approval-host.js`，再由本包 `cordis.patch.yml` 挂行 `dsh-zhou/approval-host`。**装 3.27.0 之后请把独立的 `dsh-approval-router` 卸载或禁用**，两个一起装等于双钩子。
+- **三级裁决不变**：规则 allow / rule deny → 审批会话 → 交回用户。规则 `<DSH_HOME>/approval-router/rules.json`、审计 `<DSH_HOME>/approval-router/audit.log`，改完 200ms 防抖热重载。
+- **新增审批人指针**：`<DSH_HOME>/session-core/approver.json`，与 `mainbrain.json` 并排——`{ "approverId": "session-…", "timeoutMs": 600000, "enabled": true }`。指针存在时**覆盖** `rules.json` 的 `approvers` / `timeoutMs`；`enabled: false` 直接关掉第二级；缺失或读不动（坏 JSON）就退回 `rules.json`，规则层不受影响。指针文件同样热重载，写 `approver.json` 不用重启。
+- **会唤醒。** 提权时 `resolveAgent(approverId)` 拿 Agent、`followup(message)` 注入一条消息，冷会话被恢复、空闲会话起一轮；不会放着不管——`timeoutMs` 到期没答复就按超时交回用户，`audit.log` 记 `verdict: "timeout"`。实测 AI 审批人顺利时 7 秒答复，在跑别的活时几十秒不等，`timeoutMs` 建议 ≥ 300000。
+- **审计仍分得清谁批的**：`level: "rule" | "session" | "user"`，指针生效后 `level: "session"` 那行还带 `approver` 字段。
+- **测试**：新增 `test/approval-host.test.mjs` 12 项——指针 absent / 坏 JSON / 字段读取、指针覆盖 `rules.json`、`enabled:false` 清空审批人、指针缺失退回 `rules.json`、规则 allow 短路不叫审批人、指针指定审批人批准 → `level:"session"`、规则 deny 优先于一切、非提权申请原样透传、`parseEscalation` / `judge` 不退步。`subagent-presets` / `subagent-preset-inheritance` 的「13 个顶层 insert」同步改成 14。## 3.26.0 — 2026-12-07
 ### 改：本包不再覆写宿主预设（删掉 `preset-cordis` 拷贝、order 改 10–16、`mps_new` 兜底改成 `prunus`）
 
 用户原话：「dsh-zhou 里 不要管 cordis 了，不要对宿主的 cordis 进行更改了，我们的那几个预设的 order 改成 10-17 吧」。最终定的是 10–16。

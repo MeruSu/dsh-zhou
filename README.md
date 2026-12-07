@@ -374,6 +374,29 @@ if (!mem.bootSwept) { mem.bootSwept = true; void sweep(); }
 - 有写不到的地方：写 `ledger\待审批-<主题>.md`，交给能写的人，不要自己提权、不要绕沙箱。
 - 要改别人的文件之前，先说一声。
 
+### 提权审批：规则 → 审批会话 → 你自己（3.27.0 起）
+
+提权申请（工具要 `danger-full-access` 而沙箱只给到只读/工作区）不是只有「弹窗点同意」一条路。本包装了 `dsh-zhou/approval-host`，按三级裁决，**命中哪一级就停在哪一级**：
+
+1. **规则**——`<DSH_HOME>/approval-router/rules.json`。`allow` 直接放行（你没有感知），`deny` 直接拒绝并说明理由。日常的「这个目录随便写」放这里。
+2. **审批会话**——规则没说话时，去问一个被指定的会话。它会看到一条带 `requestId` 的消息，回 `APPROVE <requestId>` 或 `REJECT <requestId> <理由>`。
+3. **你自己**——没有审批会话、或者它超时没答，才落回原来的弹窗。
+
+**审批人指针**（3.27.0 新增）放在 `<DSH_HOME>/session-core/approver.json`，和主脑指针 `mainbrain.json` 并排：
+
+```json
+{ "approverId": "session-auditor-begonia-lead", "timeoutMs": 600000, "enabled": true }
+```
+
+- 指针存在时**覆盖** `rules.json` 里的 `approvers` / `timeoutMs`；`enabled: false` 等于关掉第二级（只剩规则 + 弹窗）。指针缺失、或者 JSON 写坏了，一律退回 `rules.json`，规则层照旧生效——**写坏指针不会把审批整个关掉**。
+- 改动即时生效：规则、审计、指针三个文件都是 200ms 防抖热重载，不用重启宿主。
+- **会唤醒**：插件对审批人 `resolveAgent` 后注入一条消息，冷会话会被恢复、空闲会话直接起一轮。不会挂着不管——`timeoutMs` 到期就按超时交回你。
+- **`timeoutMs` 别给太短**：AI 审批人顺利时 7 秒答复，正在跑别的活时几十秒；给 `120000` 够用，给 `300000` 更稳。
+- **审计**在 `<DSH_HOME>/approval-router/audit.log`，一行一条，`verdict` 是 `allow` / `deny` / `allowed-once` / `rejected` / `timeout`，`level` 说明是规则还是审批会话拍的板（`rule` / `session` / `user`）。三种拒绝在工具返回里文案完全一样，要分辨只能看这里。
+- **别提权做能写到 `ledger/` 的事**：这一条是纪律不是机制，见上面四条。
+
+- **和独立插件的关系**：`dsh-approval-router` 已经并进来了，两个同时装会给同一个申请挂两个钩子（弹两次、规则读两份）。装 3.27.0 之后请卸载或禁用独立那个。
+
 ### 发消息先等一会儿，或者交给替身答（3.7.0 起，3.10.0 改默认值）
 
 `mps_send` 增加一个可选的等待窗口：目标正在跑的时候，可以等它把这一轮做完再投，而不是打断它。**默认开 30 秒**（`sendWaitSeconds: 30`）——目标在跑就先等它自己结束，等不到才报 `E_TARGET_BUSY` 且零写入；想恢复 3.6.2 那种「忙就立刻打断」的旧行为，调用里传 `wait_seconds: 0`，或把部署配置的 `sendWaitSeconds` 设成 `0`。
