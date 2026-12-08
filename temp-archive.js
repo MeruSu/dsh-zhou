@@ -47,6 +47,17 @@ export const DEFAULT_CONFIG = Object.freeze({
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
+/**
+ * How old a Session header may be and still count as "born just now".
+ *
+ * `session/created` is not a birth notice: it fires every time the Host
+ * instantiates a Session (a cold read, a restart, a schedule wake). A header
+ * older than this window means the Session already existed, so enrolment is
+ * skipped — otherwise a Session the user promoted out of `temp` would be put
+ * back in the cleanup table on every boot.
+ */
+const FRESH_WINDOW_MS = 10 * MINUTE;
+
 function positiveNumber(value, fallback) {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback;
 }
@@ -444,6 +455,17 @@ export async function sweepOnce({ ctx, settings, now, logPath, pendingFile, logg
       await appendLine(logPath, lineFor({ tag: 'SKIP', sessionId, preset, title, idleMinutes, rule: idleRule, reason: 'unknown-session', now }));
       continue;
     }
+    // Enrolment is about what the Session was born as; the sweep is about what it
+    // is now. A Session created as `temp` and later given a real preset has been
+    // taken into service by someone, so it leaves the table on the next tick and
+    // is never archived. `is-temp` and `manual` rows are exempt: those are an
+    // explicit request to clean this Session regardless of its preset.
+    if (entry.reason === 'preset-temp' && typeof preset === 'string' && preset !== 'temp') {
+      await removePending(pendingFile, sessionId);
+      result.skipped += 1;
+      await appendLine(logPath, lineFor({ tag: 'SKIP', sessionId, preset, title, idleMinutes, rule: idleRule, reason: 'promoted', now }));
+      continue;
+    }
     if (archivedIds.includes(sessionId)) {
       result.skipped += 1;
       await appendLine(logPath, lineFor({ tag: 'SKIP', sessionId, preset, title, idleMinutes, rule: idleRule, reason: 'archived', now }));
@@ -534,10 +556,11 @@ export async function sweepOnce({ ctx, settings, now, logPath, pendingFile, logg
  * @param {object} input - hook input.
  * @param {string} input.file - pending table path.
  * @param {object} input.payload - the `session/created` payload.
+ * @param {number} [input.now] - clock override for tests; defaults to `Date.now()`.
  * @param {object} [input.logger] - Cordis logger.
  * @returns {Promise<string>} the reason written, or '' when nothing was written.
  */
-export async function recordCreated({ file, payload, logger }) {
+export async function recordCreated({ file, payload, now, logger }) {
   // `session/created` hands the listener a Session instance: the id is
   // `session.id` and origin/parent/preset live on `session.header`. The flat
   // shape below is kept for `mps_new`, which calls this hook by hand and knows
@@ -570,6 +593,18 @@ export async function recordCreated({ file, payload, logger }) {
     ? 'subagent'
     : preset === 'temp' ? 'preset-temp' : '';
   if (reason === '') return '';
+  // 3.28.0: enrolment is a birth notice, not an instantiation notice. The Host
+  // raises `session/created` again for every cold read, restart and schedule
+  // wake; without this check a Session that was promoted out of `temp` would be
+  // re-enrolled on each of them and would eventually be archived anyway. A
+  // header with no `createdAt` is the flat `mps_new` shape, which is a birth by
+  // construction, so it still enrols.
+  const createdAt = typeof header.createdAt === 'number' ? header.createdAt : undefined;
+  const at = typeof now === 'number' ? now : Date.now();
+  if (createdAt !== undefined && at - createdAt > FRESH_WINDOW_MS) {
+    logger?.info?.(`temp-auto-archive: ${sessionId} is not newly created (header is ${Math.round((at - createdAt) / MINUTE)}m old); not enrolling`);
+    return '';
+  }
   const written = await addPending(file, { sessionId, reason });
   if (written.ok !== true) {
     const detail = written.error ?? written.reason;

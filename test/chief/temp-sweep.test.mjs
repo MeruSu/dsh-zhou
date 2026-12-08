@@ -149,6 +149,69 @@ test('only listed Sessions are cleaned; being old is not a reason', async () => 
   }
 });
 
+test('a Session promoted out of temp leaves the table instead of being archived (3.28.0)', async () => {
+  // Enrolment records what a Session was born as; the sweep has to honour what it
+  // is now. A session created as `temp` and later given a real preset was taken
+  // into service by someone, so this tick drops the row and archives nothing.
+  const { home, cleanup } = withHome();
+  try {
+    const pendingFile = table.pendingPath(home);
+    const logPath = join(home, 'storages', 'sweep.log');
+    writeTable(pendingFile, [{ sessionId: 's-promoted', addedAt: 1, reason: 'preset-temp' }]);
+    const { ctx, archivedCalls } = hostStub({
+      items: [row('s-promoted', { agentPreset: 'hydrangea', title: 'promoted' })],
+    });
+
+    const outcome = await archive.sweepOnce({
+      ctx,
+      settings: archive.normalizeConfig({}),
+      now: Date.now() + 100 * HOUR,
+      logPath,
+      pendingFile,
+    });
+
+    assert.equal(outcome.archived, 0);
+    assert.deepEqual(archivedCalls, []);
+    assert.deepEqual(readTable(pendingFile), [], 'the row is gone, so it is never looked at again');
+    assert.match(readFileSync(logPath, 'utf8'), /SKIP\tsession=s-promoted\tpreset=hydrangea\t[^\n]*reason=promoted/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('a manual or is-temp row is still cleaned after a preset change', async () => {
+  // Only `preset-temp` rows are promotions. `mps_temp` and `is_temp` are an
+  // explicit "clean this one", and they do not carry the temp preset by design.
+  const { home, cleanup } = withHome();
+  try {
+    const pendingFile = table.pendingPath(home);
+    const logPath = join(home, 'storages', 'sweep.log');
+    writeTable(pendingFile, [
+      { sessionId: 's-manual', addedAt: 1, reason: 'manual' },
+      { sessionId: 's-istem', addedAt: 1, reason: 'is-temp' },
+    ]);
+    const { ctx, archivedCalls } = hostStub({
+      items: [
+        row('s-manual', { agentPreset: 'prunus', title: 'manual' }),
+        row('s-istem', { agentPreset: 'prunus', title: 'is-temp' }),
+      ],
+    });
+
+    const outcome = await archive.sweepOnce({
+      ctx,
+      settings: archive.normalizeConfig({}),
+      now: Date.now() + 100 * HOUR,
+      logPath,
+      pendingFile,
+    });
+
+    assert.equal(outcome.archived, 2);
+    assert.deepEqual(archivedCalls.sort(), ['s-istem', 's-manual']);
+  } finally {
+    cleanup();
+  }
+});
+
 test('a per-entry threshold from mps_temp beats the file-wide idleHours', async () => {
   const { home, cleanup } = withHome();
   try {

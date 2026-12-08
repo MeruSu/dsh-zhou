@@ -1,3 +1,13 @@
+## 3.28.0 — 2026-12-08
+### 修：重新实例化不再把会话重新登记进清理表；换掉 temp 预设的会话不再被收走
+
+用户原话：「会话每次被实例化（冷读打开、主机重启后加载、日程唤醒）都会再触发一次，于是带着 temp header 的会话就会一次次被重新登记进表。这个是问题 得改 修一修，我都给他们换预设了 就不能被收走了」。
+
+- **根因。** `session/created` 不是出生通知。宿主原文：*"construct the concrete agent and scoped context around the acquired Session; store constructor history, enter the SessionStore, and complete `session/created`"*——**每次实例化都会走一遍**。所以「创建时入队」这条规则在重启/冷读/日程唤醒时会把老会话重新塞回表里。12-07 17:34 主机重启后，两条 12-07（应为 11-30 出生）的会话在 18:04 与 20:13 被判成「刚才创建」，随后被归档（一条 `active (schedule)` 失败 3 次后放弃）。日志里 `addedAt` 也证实是重启那一刻的时间，不是出生时间。
+- **登记只认出生（`temp-archive.js` `recordCreated`）。** 加 `now` 参数（测试可注入，默认 `Date.now()`），登记前比账本首帧 `createdAt`：超过 `FRESH_WINDOW_MS = 10 * MINUTE` 就视为重新实例化，直接返回 `''` 不入表并记一行 info。没有 `createdAt` 的是 `mps_new` 的扁平形状，按出生处理照旧入表。
+- **扫描兜一层（`sweepOnce`）。** `reason: 'preset-temp'` 的条目若当前预设已不是 `temp`，说明有人把它收编了：写 `SKIP … reason=promoted`、移出表、不归档。`manual`（`mps_temp`）与 `is-temp` 不受影响——那两条是明确要求清理，与预设无关。
+- **测试。** `test/temp-archive.test.mjs` 16 项（+2：`now` 早于 `createdAt`+10min 不入表、刚出生的 temp 仍入表；原有 Session 形状用例补 `now`）；`test/chief/temp-sweep.test.mjs` 15 项（+2：promoted 条目摘表不归档、manual/is-temp 换预设后照常清理）。`temp-pending` 12 项、`temp-queue-host` 8 项。
+- **README**「临时会话清扫」补 3.28.0 两段（出生才入表、promoted 摘表），跳过原因清单加入 `promoted`。
 ## 3.27.0 — 2026-12-08
 ### 加：提权审批并进本包（`dsh-zhou/approval-host`）+ 审批人指针 `approver.json`
 

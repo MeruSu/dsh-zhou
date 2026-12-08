@@ -297,11 +297,13 @@ $env:MEMO_MODULE = '<另一个仓库>\lib\chief\memo.js'; node tools/memo-probe.
 
 进表三条路：预设是 `temp`、创建时带 `is_temp: true`、是一个子智能体（子智能体默认进表，不是可选项）。再加一条手动路：`mps_temp`。
 
+**3.28.0 起，「进表」只发生在出生那一刻。** 宿主的 `session/created` 不是出生通知：会话每次被实例化——冷读打开、宿主重启后加载、日程唤醒——都会再触发一次，于是带着 `temp` 头的老会话会被一遍遍重新登记，用户把它的预设换掉也照样被收走。现在登记前先比账本首帧的 `createdAt` 与当下：超过 10 分钟的头一律当作「重新实例化」，不入表。清扫那一侧再兜一层：某条 `preset-temp` 记录的当前预设已经不是 `temp`，说明有人把它收编了，当轮写 `SKIP … reason=promoted` 并把条目移出表，不归档。`manual`（`mps_temp`）与 `is-temp` 不受这条约束——那是明确要求清掉它，预设是什么都不影响。
+
 出表：`mps_keep`（只会把条目拿掉，不删除也不归档），会话自己最该在开跑时调一次；手动进表用 `mps_temp`。
 
 **会话栏里的两态胶囊。** 输入框下面那一行、工作区胶囊旁边有个小胶囊，显示当前会话是「永久会话」（盾牌）还是「临时会话」（沙漏），点开选另一态：永久 → `mps_keep`，临时 → `mps_temp`。已归档或子会话置灰。**边界说清楚**：浏览器半边读不到 `storages/temp-pending.json`，所以胶囊显示的是本机 `localStorage`（`meru-preset.temp-sessions.v1`）里记的镜像，**可能与宿主的真实待清理表不一致**；以 `mps_keep` / `mps_temp` 的返回、以及 `temp-archive.log` 里的实际决策为准。胶囊是个快速开关，不是第二份权威——看到「永久」而实际在表里，是镜像旧了，不是表错了。
 
-清扫动作：非子智能体用 `workspaceRegistry.archiveSession` 归档；子智能体复用 `mps_remove` 的删除实现。**运行中、inbox 有待处理消息、已归档、父会话正在跑**这四种情况一律跳过、条目留着，下一轮再看。归档或删除失败同样留在表里，本轮不重试。
+清扫动作：非子智能体用 `workspaceRegistry.archiveSession` 归档；子智能体复用 `mps_remove` 的删除实现。**运行中、inbox 有待处理消息、已归档、父会话正在跑、条目已失效（预设被换掉）**这几种情况一律跳过；前三类条目留着下一轮再看，`unknown-session` 与 `promoted` 两类则顺手把条目移出表。归档或删除失败同样留在表里，本轮不重试。
 
 **失败有上限（3.9.0）。** 同一条目连续失败到 `sweepFailureLimit`（默认 3，`temp-sweep.json` 可配 1–20）就不再重试：当轮写一行 `REMOVE-FAIL` 或 `ARCHIVE-FAIL`，`reason=gave up after N attempt(s): <原因>`，并带上 `final=yes`，然后把条目移出待清理表。`final=yes` 是给人一眼区分「已经放弃」和「十分钟后再试」的标记；**放弃只是表上的决定，会话本身不删不归档**，想再试就重新 `mps_temp` 进表（计数会从零开始）。没到上限的失败写 `reason=attempt N/M: <原因>`，条目留着。
 

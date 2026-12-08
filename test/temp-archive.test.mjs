@@ -69,6 +69,7 @@ test('a Session instance (the shape the Host really sends) enrolls a subagent', 
   try {
     const reason = await recordCreated({
       file,
+      now: at(2026, 12, 7) + 60_000,
       payload: {
         id: 's-real',
         header: {
@@ -87,6 +88,66 @@ test('a Session instance (the shape the Host really sends) enrolls a subagent', 
     assert.equal(reason, 'subagent');
     const table = await readPending(file);
     assert.deepEqual(table.entries.map((entry) => [entry.sessionId, entry.reason]), [['s-real', 'subagent']]);
+  } finally {
+    cleanup();
+  }
+});
+
+test('a re-instantiated Session is not enrolled again (3.28.0)', async () => {
+  // `session/created` fires on every instantiation — a cold read, a Host
+  // restart, a schedule wake. Only a header dated now is a birth. Without this
+  // the table would be rebuilt on every boot, and a Session promoted out of
+  // `temp` would be deleted a few sweeps later even though it is in use.
+  const { file, cleanup } = scratch();
+  try {
+    const reason = await recordCreated({
+      file,
+      now: at(2026, 12, 8, 9),
+      payload: {
+        id: 's-again',
+        header: {
+          version: 4,
+          id: 's-again',
+          createdAt: at(2026, 12, 5, 9),
+          cwd: 'C:/work',
+          isSeeded: false,
+          origin: 'root',
+          parentSession: '',
+          agentPreset: 'temp',
+        },
+      },
+      logger,
+    });
+    assert.equal(reason, '');
+    assert.deepEqual((await readPending(file)).entries, []);
+  } finally {
+    cleanup();
+  }
+});
+
+test('a freshly created temp Session is still enrolled', async () => {
+  const { file, cleanup } = scratch();
+  try {
+    const reason = await recordCreated({
+      file,
+      now: at(2026, 12, 8, 9),
+      payload: {
+        id: 's-new',
+        header: {
+          version: 4,
+          id: 's-new',
+          createdAt: at(2026, 12, 8, 9) - 60_000,
+          cwd: 'C:/work',
+          isSeeded: false,
+          origin: 'root',
+          parentSession: '',
+          agentPreset: 'temp',
+        },
+      },
+      logger,
+    });
+    assert.equal(reason, 'preset-temp');
+    assert.deepEqual((await readPending(file)).entries.map((entry) => entry.sessionId), ['s-new']);
   } finally {
     cleanup();
   }
