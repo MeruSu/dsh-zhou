@@ -54,6 +54,10 @@ function activate() {
     localStorage: { getItem: () => null, setItem() {} },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     requestAnimationFrame: (fn) => setTimeout(fn, 0),
+    setTimeout: () => 0,
+    clearTimeout() {},
+    setInterval: () => 0,
+    clearInterval() {},
   };
   let captured;
   window.__ModuleLoader__ = { load: (entry) => { captured = entry } };

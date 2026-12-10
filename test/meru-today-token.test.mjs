@@ -36,7 +36,7 @@ test('the today-paint loop cannot feed itself', () => {
   // 写回前必须比较，否则 MutationObserver 会被自己的写入再次触发，变成死循环。
   assert.match(client, /if \(raw !== desired\) node\.textContent = desired/u);
   // 定时器与 observer 要在插件卸载时收掉。
-  assert.match(client, /window\.clearInterval\(todayTimer\)/u);
+  assert.match(client, /window\.clearTimeout\(todayTimer\)/u);
   assert.match(client, /window\.clearInterval\(todayKeep\)/u);
   assert.match(client, /'dsh-meru-usage: today'/u);
   // 诊断埋点留着：真机上用 diag.jsonl 里的 stage=meru-today-ok 判断这段是否在跑。
@@ -61,14 +61,30 @@ test('the account row never caches a placeholder as the name', () => {
   assert.match(client, /ds\.meruToday = '1'/u);
 });
 
-test('fetch period and keepalive period are two independent 60 s constants', () => {
+test('fetch period and keepalive period are independent, and the keepalive still repaints', () => {
   // 1.3.2：保活从 1500 ms 降到 60000 ms（用户 m01416 拍板）。两条必须各自写死，
   // 将来谁想把它们合成一个常量，这条测试会先红。
-  assert.match(client, /const todayTimer = window\.setInterval\(refreshToday, 60000\)/u);
+  // 取数那一侧 2026-12-10 起改自适应（见下一条）；保活仍是 60 s，只重画不取数。
   assert.match(client, /const todayKeep = window\.setInterval\(paintToday, 60000\)/u);
   assert.equal(/paintToday, 1500\)/.test(client), false, 'the keepalive must not stay at 1500 ms');
-  // 一句一行：不许出现「同一个常量同时喂给 refreshToday 和 paintToday」的写法。
-  assert.equal(/setInterval\((refreshToday|paintToday), (?!60000\b)\w+\)/u.test(
-    client.replace(/setInterval\(refreshToday, 60000\)/u, '').replace(/setInterval\(paintToday, 60000\)/u, ''),
-  ), false);
+});
+test('the fetch period adapts to how far today is from the threshold', () => {
+  // 2026-12-10 用户拍板：平时 17 分钟一次；离一亿还剩 ≤ 100 万 token 改 3 分钟；
+  // 还剩 ≤ 7 万 token 改 1 分钟。上一次刷新落定之后才排下一次，不并发。
+  assert.match(client, /const SLOW_MS = 17 \* 60 \* 1000/u);
+  assert.match(client, /const MID_MS = 3 \* 60 \* 1000/u);
+  assert.match(client, /const FAST_MS = 60 \* 1000/u);
+  assert.match(client, /const NEAR_REMAIN = 1000000/u);
+  assert.match(client, /const EDGE_REMAIN = 70000/u);
+  assert.match(client, /if \(remain <= EDGE_REMAIN\) return FAST_MS/u);
+  assert.match(client, /if \(remain <= NEAR_REMAIN\) return MID_MS/u);
+  assert.match(client, /return SLOW_MS/u);
+  assert.match(client, /const remain = achievementThreshold - todayTotal/u);
+  // 自排程 + 卸载收 timeout；不许再出现固定周期的取数。
+  assert.match(client, /refreshToday\(\)\.then\(scheduleToday, scheduleToday\)/u);
+  assert.match(client, /window\.clearTimeout\(todayTimer\)/u);
+  assert.equal(/setInterval\(refreshToday/u.test(client), false, 'no fixed fetch interval any more');
+  // 门槛与成就弹窗共用一份：宿主 config 下来时写进同一个变量。
+  assert.match(client, /achievementThreshold = state\.threshold/u);
+  assert.match(client, /let achievementThreshold = 100000000/u);
 });

@@ -985,6 +985,8 @@ window.__ModuleLoader__.load({
     /* 成就弹窗（0.9.0）：由 __achievementShell 在 apply 时挂上；没开、没到门槛或宿主的
        配置还没回来时都是 null，`refreshToday` 里那一次比较因此是空转,不产生任何请求。 */
     let achievementNotify = null
+    /* 门槛（token）：成就组件从宿主 config 拿到后写这里，采样节奏读它。没拿到时按一亿算。 */
+    let achievementThreshold = 100000000
 
     function __usageShell(require) {
     const module = { exports: {} }
@@ -1476,6 +1478,9 @@ window.__ModuleLoader__.load({
       }
       const todayKey = () => { const d = new Date(); const p = (v) => String(v).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) }
       let todayText = ''
+      /* 今日总量（数字），只用于算「离门槛还差多少」决定下一次采样间隔。 */
+      let todayTotal = 0
+      const queryFinite = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0)
       // 我们自己加的尾巴（1.3.2 起没有「今日：」，1.3.1 画过旧后缀，两种都剥）。
       const TODAY_SUFFIX = /（(?:今日[:：])?[\d.]+[KMB]? token）\s*$/u
       // 账号资料没 ready 时宿主会把这些词写进同一个 span.label（见
@@ -1541,6 +1546,7 @@ window.__ModuleLoader__.load({
           const days = calendar && Array.isArray(calendar.days) ? calendar.days : []
           const hit = days.find((row) => row && row.date === day)
           const total = hit ? hit.total : 0
+          todayTotal = queryFinite(total)
           todayText = fmtToday(total)
           /* 成就弹窗的唯一触发点：这一次已经拿到今日总量，顺手比一下门槛，
              不另起定时器、不发额请求。 */
@@ -1553,13 +1559,30 @@ window.__ModuleLoader__.load({
         paintToday()
       }
       paintToday()
-      refreshToday()
-      // Two independent periods on purpose (do not fold into one constant):
-      // 60000 = how often the number is re-fetched; 60000 = how often the row is
-      // repainted to survive a React re-render the MutationObserver missed.
-      // The keepalive was 1500 ms until 1.3.2; the user accepted a 60 s worst case
-      // in which the name falls back to the bare "隆" before it is written again.
-      const todayTimer = window.setInterval(refreshToday, 60000)
+      // 采样节奏自适应（用户 2026-12-10 定档）：平时 17 分钟一次，
+      // 离门槛（默认一亿）还剩 ≤ 100 万 token 时 3 分钟一次，
+      // 还剩 ≤ 7 万 token 时 1 分钟一次。只在「上一次刷新落定之后」
+      // 排下一次，不并发、不叠加；门槛变了下一次自然换档。
+      const SLOW_MS = 17 * 60 * 1000
+      const MID_MS = 3 * 60 * 1000
+      const FAST_MS = 60 * 1000
+      const NEAR_REMAIN = 1000000
+      const EDGE_REMAIN = 70000
+      let todayTimer = 0
+      const delayForToday = () => {
+        const remain = achievementThreshold - todayTotal
+        if (remain <= EDGE_REMAIN) return FAST_MS
+        if (remain <= NEAR_REMAIN) return MID_MS
+        return SLOW_MS
+      }
+      const scheduleToday = () => {
+        window.clearTimeout(todayTimer)
+        todayTimer = window.setTimeout(() => {
+          refreshToday().then(scheduleToday, scheduleToday)
+        }, delayForToday())
+      }
+      refreshToday().then(scheduleToday, scheduleToday)
+      // 这一条不取数：React 重渲染会把节点换掉，定时重画一次是兜底。
       const todayKeep = window.setInterval(paintToday, 60000)
       try {
         const watch = document.querySelector('[data-slot="sidebar.settings"]') || document.body
@@ -1568,7 +1591,7 @@ window.__ModuleLoader__.load({
       } catch (error) {}
       try {
         ctx.effect(() => () => {
-          window.clearInterval(todayTimer)
+          window.clearTimeout(todayTimer)
           window.clearInterval(todayKeep)
         }, 'dsh-meru-usage: today')
       } catch (error) {}
@@ -4509,6 +4532,8 @@ function speechCacheKey(messageId, voice, model) {
             const data = await res.json()
             state.enabled = data.enabled === true
             state.threshold = Number(data.threshold) > 0 ? Number(data.threshold) : state.threshold
+            /* 采样节奏在 usage 半边，读这个同一个门槛。 */
+            achievementThreshold = state.threshold
             state.day = typeof data.day === 'string' ? data.day : todayKey()
             state.shownToday = data.shownToday === true
             if (typeof data.componentUrl === 'string') state.componentUrl = data.componentUrl
