@@ -1,3 +1,15 @@
+## 3.29.0 — 2026-12-10
+### 加：每日 token 里程碑弹窗（`achievement/`，独立组件 + 独立开关）
+
+用户原话：「把我们这个项目一个组件加到项目里（带资产）：MeruShop\achievement-demo」「dsh-zhou 里自带了 token 统计，所以加到 dsh-zhou 里」「转 WebP，是每日的 token 用量里程碑，到一亿的时候弹一下」「这个单独作为一个组件，单独需要一个开关，禁止频繁轮询」。
+
+- **组件本体独立成文件。** `achievement/meru-achievement.js` 是 MeruShop 那份 3D 全息流沙弹窗整份搬过来的（零依赖、Shadow DOM、`window.MeruAchievement`），由宿主 `/dsh-zhou-achievement/component.js` 伺服；浏览器半边只在真要弹的时候才 `<script>` 取一次，**关掉开关的人一个字节都不下载**。
+- **资产转 WebP 并降采样。** `bg.jpg` 592,316 B → `bg.webp` 68,246 B；`character.png` 1,867,952 B → `character.webp` 659,300 B（624×936，`bicubicSharper`，q68）。两张合计 727 KB，原图 2.46 MB。
+- **触发点只有一个，且不新增轮询。** 复用侧栏账号行本来就在做的今日 token 刷新（`refreshToday`，60 s 一次，`getCalendar` 同源）：拿到总量后顺手 `achievementNotify(total)` 比一下门槛。成就段里没有 `setInterval` / `setTimeout` / `MutationObserver`，测试钉住。
+- **一天只弹一次，账记在宿主。** `POST /dsh-zhou-achievement/claim` 写 `<DSH_HOME>/storages/meru-achievement/state.json`，按天记 `shown[YYYY-MM-DD] = total`，只留最近 60 天；`GET …/config` 回 `{enabled, threshold, day, shownToday}`。换浏览器、清 localStorage 都不会重弹。
+- **开关是独立的。** `POST …/enabled` 写同一份 state（`enabled:false` 即整段关掉，含设置页那句说明）；patch 行 `dsh-zhou/achievement-host` 的 `config.enabled:false` 是硬关，state 说开也不生效。设置页新增「成就弹窗」一节（`settings.section`，order 41）。
+- **门槛** 默认 `100_000_000`（一亿），可被 patch 行的 `config.threshold` 覆盖。
+- **测试。** 新增 `test/achievement.test.mjs` 9 项：六条路由挂载、默认值、claim 后 config 一致（含跨日）、坏日期退回今天、开关落 state.json、`config:false` 硬关、60 天裁剪、三个静态文件真在包里、浏览器半边无定时器且只用 WebP。`subagent-presets` / `subagent-preset-inheritance` 的顶层 insert 计数 14 → 15（新增第八条宿主行）。全量 41 个测试文件全绿。
 ## 3.28.0 — 2026-12-08
 ### 修：重新实例化不再把会话重新登记进清理表；换掉 temp 预设的会话不再被收走
 

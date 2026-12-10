@@ -1083,3 +1083,11 @@
 - insert:
     - id: approval-host
       name: dsh-zhou/approval-host
+
+# 0.9.0 每日 token 里程碑弹窗（宿主半边）。
+# 只伺服 /dsh-zhou-achievement/config|enabled|claim 三条路由和三个静态文件；
+# 浏览器半边在 client.js 里（__achievementShell），开关是设置页「成就弹窗」那一节。
+# 门槛默认一亿 token，同一天只弹一次；关掉开关后浏览器连组件脚本都不下载。
+- insert:
+    - id: achievement-host
+      name: dsh-zhou/achievement-host

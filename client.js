@@ -982,6 +982,10 @@ window.__ModuleLoader__.load({
        (shell + heatmap + session-usage) are compiled into this factory. The shell calls
        require.async('./client.<name>.js'); __usageRequire serves those from the map below. */
 
+    /* 成就弹窗（0.9.0）：由 __achievementShell 在 apply 时挂上；没开、没到门槛或宿主的
+       配置还没回来时都是 null，`refreshToday` 里那一次比较因此是空转,不产生任何请求。 */
+    let achievementNotify = null
+
     function __usageShell(require) {
     const module = { exports: {} }
     const React = require('react')
@@ -1538,6 +1542,9 @@ window.__ModuleLoader__.load({
           const hit = days.find((row) => row && row.date === day)
           const total = hit ? hit.total : 0
           todayText = fmtToday(total)
+          /* 成就弹窗的唯一触发点：这一次已经拿到今日总量，顺手比一下门槛，
+             不另起定时器、不发额请求。 */
+          try { if (achievementNotify) achievementNotify(total) } catch (error) {}
           diagToday('ok', { day: day, total: String(total), shown: todayText })
         } catch (error) {
           todayText = ''
@@ -4470,11 +4477,159 @@ function speechCacheKey(messageId, voice, model) {
         ctx.effect(() => () => { dropSeats(); dropStyles(); dropTasksStyles(); dropTempStyles(); dropPresetStyles() })
       }
 
+      /* ===== 每日 token 里程碑弹窗（0.9.0）=====
+         本体是 achievement/meru-achievement.js（零依赖、Shadow DOM），由宿主
+         `/dsh-zhou-achievement/component.js` 伺服，两个卡面图同源。
+         触发只有一处：上面 refreshToday 拿到今日总量之后的那一次比较。
+         开关走宿主 `state.json`，设置页「成就弹窗」一节是它的界面。 */
+      function __achievementShell(require) {
+        const BASE = '/dsh-zhou-achievement'
+        const h = React.createElement
+        const state = {
+          enabled: false,
+          threshold: 100000000,
+          day: '',
+          shownToday: false,
+          componentUrl: BASE + '/component.js',
+          assetBase: BASE + '/assets/',
+          loading: null,
+          showing: false,
+        }
+
+        const pad = (value) => String(value).padStart(2, '0')
+        const todayKey = () => {
+          const d = new Date()
+          return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+        }
+
+        const loadConfig = async () => {
+          try {
+            const res = await fetch(BASE + '/config', { cache: 'no-store' })
+            if (!res.ok) return
+            const data = await res.json()
+            state.enabled = data.enabled === true
+            state.threshold = Number(data.threshold) > 0 ? Number(data.threshold) : state.threshold
+            state.day = typeof data.day === 'string' ? data.day : todayKey()
+            state.shownToday = data.shownToday === true
+            if (typeof data.componentUrl === 'string') state.componentUrl = data.componentUrl
+            if (typeof data.assetBase === 'string') state.assetBase = data.assetBase
+          } catch (error) {}
+        }
+
+        /* 组件脚本按需取一次：关掉开关的人永远不下载这 24 KB。 */
+        const loadComponent = () => {
+          if (window.MeruAchievement) return Promise.resolve(window.MeruAchievement)
+          if (state.loading) return state.loading
+          state.loading = new Promise((resolve, reject) => {
+            const script = document.createElement('script')
+            script.src = state.componentUrl
+            script.async = true
+            script.onload = () => resolve(window.MeruAchievement)
+            script.onerror = () => reject(new Error('achievement: component failed to load'))
+            ;(document.head || document.documentElement).appendChild(script)
+          })
+          return state.loading
+        }
+
+        /* 报过就记一天，同一天再刷新也不会第二次弹。 */
+        const claim = (total) => {
+          state.shownToday = true
+          try {
+            fetch(BASE + '/claim', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ day: todayKey(), total: Math.floor(total) }),
+            }).catch(() => {})
+          } catch (error) {}
+        }
+
+        const notify = (total) => {
+          const value = Number(total)
+          if (!state.enabled || state.showing || state.shownToday) return
+          if (!Number.isFinite(value) || value < state.threshold) return
+          state.showing = true
+          loadComponent()
+            .then((api) => {
+              if (!api || typeof api.show !== 'function') return
+              api.show({
+                value: Math.floor(value).toLocaleString('en-US'),
+                unit: 'Tokens',
+                bg: state.assetBase + 'bg.webp',
+                character: state.assetBase + 'character.webp',
+                frame: 'modern',
+                mode: 'center',
+                duration: 9500,
+                sound: true,
+              })
+              claim(value)
+            })
+            .catch(() => {})
+            .then(() => { state.showing = false })
+        }
+
+        const setEnabled = async (next) => {
+          state.enabled = next === true
+          try {
+            await fetch(BASE + '/enabled', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ enabled: state.enabled }),
+            })
+          } catch (error) {}
+          window.dispatchEvent(new CustomEvent('meru-achievement:enabled', { detail: { enabled: state.enabled } }))
+        }
+
+        const Section = () => {
+          const [on, setOn] = React.useState(state.enabled)
+          React.useEffect(() => {
+            const onChange = (event) => setOn(Boolean(event && event.detail && event.detail.enabled))
+            window.addEventListener('meru-achievement:enabled', onChange)
+            return () => window.removeEventListener('meru-achievement:enabled', onChange)
+          }, [])
+          return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+            h('label', { style: { display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' } },
+              h('input', {
+                type: 'checkbox',
+                checked: on,
+                onChange: (event) => { void setEnabled(event.target.checked) },
+                'aria-label': '启用每日成就弹窗',
+              }),
+              h('span', null, on ? '已启用' : '已关闭')),
+            h('div', { style: { opacity: 0.7, fontSize: '12px', lineHeight: 1.6 } },
+              '今日 token 累计到 ' + (state.threshold / 1e8).toFixed(1).replace(/\.0$/u, '') +
+              ' 亿时弹一次 3D 全息成就卡，同一天只弹一次。开关存在宿主，换个浏览器打开也一样。'))
+        }
+
+        const apply = (ctx) => {
+          achievementNotify = notify
+          try {
+            ctx.effect(() => () => { if (achievementNotify === notify) achievementNotify = null }, 'meru-achievement: notify')
+          } catch (error) {}
+          const slots = ctx && typeof ctx.get === 'function' ? ctx.get('slots') : undefined
+          try {
+            if (slots && typeof slots.inject === 'function') {
+              slots.inject('settings.section', () => slots.register({
+                name: 'settings.section', id: 'meru-achievement', order: 41, label: () => '成就弹窗',
+              }, Section))
+            }
+          } catch (error) {}
+          void loadConfig()
+        }
+
+        return { apply, notify, setEnabled }
+      }
+
       /* usage 组件：没有开关，装上就一直生效 */
       try {
         const usage = __usageShell(__usageRequire)
         if (usage && typeof usage.apply === 'function') usage.apply(ctx)
       } catch (error) { diag('usage-failed', { msg: String((error && error.message) || error) }) }
+
+      /* 成就弹窗：自己的开关、自己的宿主路由，跟 usage 只共享一次数字刷新 */
+      try {
+        const achievement = __achievementShell(require)
+        if (achievement && typeof achievement.apply === 'function') achievement.apply(ctx)
+      } catch (error) { diag('achievement-failed', { msg: String((error && error.message) || error) }) }
 
       apply(enabled)
 

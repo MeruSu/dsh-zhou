@@ -323,6 +323,14 @@ $env:MEMO_MODULE = '<另一个仓库>\lib\chief\memo.js'; node tools/memo-probe.
 
 ---
 
+### 每日 token 里程碑弹窗（3.29.0 起）
+
+今日 token 累计到 **一亿** 时弹一次 3D 全息成就卡（默认可点关闭、9.5 s 自动收起），一天只弹一次。组件本体 `achievement/meru-achievement.js` 与两张卡面（`assets/bg.webp` 68 KB、`assets/character.webp` 659 KB，原图 2.46 MB 已转 WebP 并降采样）都在包里，由宿主 `/dsh-zhou-achievement/component.js|assets/*` 伺服；**脚本按需取**，关掉开关的人一个字节都不下载。
+
+- **触发点只有一个**：侧栏账号行本来就在跑的今日总量刷新（`refreshToday`，60 s 一次，口径 `getCalendar`），拿到数字后顺手比一次门槛。所以它不新起定时器——「禁止频繁轮询」是这条设计的硬约束，`test/achievement.test.mjs` 会对着源码断言成就段里没有 `setInterval` / `setTimeout` / `MutationObserver`。
+- **开关在设置页「成就弹窗」一节**（`settings.section`，order 41），状态写 `<DSH_HOME>/storages/meru-achievement/state.json` 的 `enabled`，换浏览器一样；patch 行 `dsh-zhou/achievement-host` 的 `config.enabled: false` 是硬关（state 说开也不生效）。门槛由 `config.threshold` 覆盖，默认 `100000000`。
+- **「今天弹过了」也记在那份 state 里**（`shown[YYYY-MM-DD] = total`，只留最近 60 天），所以清 localStorage、换浏览器都不会重弹。想让它再弹一次，就删掉 `state.json` 里今天那一行。
+- **排查**：`GET /dsh-zhou-achievement/config` 应回 `{enabled, threshold, day, shownToday, assetBase}`；`enabled:false` 先查设置页开关、再查 patch 行有没有写 `config.enabled:false`。卡面 404 说明包里缺 `achievement/assets/`（`npm pack` 的 `files` 里得有 `achievement`）。
 ## 六、消息留档（3.3.0）
 
 `mps_send` 每投递一条就留一条档，给"谁什么时候对谁说了什么"这个问句用。它和内存里的线程账本是两回事：线程账本只留最新若干条、重启即失，用来推 `to: "latest"` 和线程；留档在磁盘上、保留 30 天。

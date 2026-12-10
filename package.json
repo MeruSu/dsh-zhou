@@ -1,6 +1,6 @@
 {
   "name": "dsh-zhou",
-  "version": "3.28.0",
+  "version": "3.29.0",
   "description": "用周礼六官体制帮你的DSH自进化。",
   "type": "module",
   "exports": {
@@ -14,6 +14,7 @@
     "./graph-host": "./graph-host.js",
     "./icon": "./icon.png",
     "./usage-host": "./usage/index.js",
+    "./achievement-host": "./achievement/index.js",
     "./speak-host": "./speak-host.js",
     "./preset-gui-host": "./preset-gui-host.js",
     "./approval-host": "./approval-host.js"
@@ -51,6 +52,7 @@
     "preset-gui-host.js",
     "view",
     "usage",
+    "achievement",
     "icon.png",
     "README.md",
     "approval-host.js"

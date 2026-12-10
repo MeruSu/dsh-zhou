@@ -33,10 +33,11 @@ function blocks() {
   // client row, the usage host row, the speech host row, the preset-gui row and
   // the temp-queue host row (3.24.0: /meru-temp/state|mark — the capsule asks the
   // 3.27.0 adds the approval-host row (approval/request: rules → approver pointer → user).
+// 0.9.0 adds the achievement-host row (/dsh-zhou-achievement: milestone popup, opt-out switch).
   // Host instead of trusting its own localStorage mirror).
   // The bare row is named by the bare package specifier, which is what lets
   // dsh-client-modules attach client.js, and its module is graph-host.js.
-  assert.equal(parts.length - 1, 14, 'the patch document has fourteen top-level inserts (seven presets plus seven host rows)');
+  assert.equal(parts.length - 1, 15, 'the patch document has fifteen top-level inserts (seven presets plus eight host rows)');
   return parts.slice(1).map((chunk) => {
     const id = (chunk.match(/^ {4}- id: preset-([\w-]+)/m) ?? [])[1];
     // `preset-*` is the preset block namespace; a host row must never be read as
