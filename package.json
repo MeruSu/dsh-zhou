@@ -56,7 +56,8 @@
     "achievement",
     "icon.png",
     "README.md",
-    "approval-host.js"
+    "approval-host.js",
+    "tool-watch.js"
   ],
   "engines": {
     "node": ">=20",

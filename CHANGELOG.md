@@ -8,6 +8,7 @@
 - **只报新增。** 卸载、改名都是噪音，且报了就要解释。基线存在 `<DSH_HOME>/storages/tool-watch-state.json`，第一次真正看得见工具表的那一轮才写（加载那一刻别的插件可能还没装完），此后只在有新增时更新。
 - **不刷屏。** `tools/change` 事件 + 5 分钟兜底轮询，一次安装的连续变化攒 `settleMs`（1.5 秒）后只发一条。
 - 挂载是 profile 级一份（`- id: tool-watch` / `name: dsh-zhou/tool-watch`），不随预设复制七份。
+- **顺便修掉一个会让人白装的坑**：`package.json` 的 `files` 白名单里没有 `tool-watch.js`，第一次打包出来 113 个文件、里面根本没有这个插件。补了白名单，并加 `test/package-files.test.mjs` —— exports 的每个本地出口必须被 files 覆盖、patch 里每行 `name: dsh-zhou/<sub>` 必须有同名出口且文件真的在盘上。去掉白名单那一条它会立刻失败（已实测）。
 - 测试 `test/tool-watch.test.mjs` 6 条（指针回落、工具名去重、只认新增、来源归组、通知文案、基线格式）。
 ## 3.30.1 — 2026-12-12
 ### 改：`chief-tools` → `mps-tools`，并修掉 `chief.js` 里那段已经过时的头注释
