@@ -3,8 +3,10 @@
 # 2026-11-23 起全部改成同一份「宽面」模板（用户定的骨架）：
 # 每个块除了 id / name / description / order 不同，plugins 逐字节相同。
 # 2026-12-01 新增的六个块（order 7–12：wisteria / mutabilis / orchid / hydrangea /
-# begonia / prunus）刻意不带 persona —— 身份按需走 whoami，不做每轮常驻注入；
-# 其余 23 条插件与 temp 逐字节相同，仍照同一份宽面模板。
+# begonia / prunus）2026-12-12 起各自带一段 persona：只写与该会话无关的职位规矩
+# （先对齐需求、说人话、只负责什么）；身份、上级、当前任务这类会变的字段一律走
+# whoami，不进 persona —— 会变的东西写进常驻块，等于每轮硬注入一遍过期数据。
+# 除 persona 外，其余 23 条插件与 temp 逐字节相同，仍照同一份宽面模板。
 # 目的是先把工具面统一放宽，需要收窄时交给 tool-manager / skill-gate 等外部插件，
 # 不在预设里做减法。以后新建预设也照这个骨架。
 #
@@ -321,6 +323,12 @@
             disabled: true
           - id: chief-tools
             name: dsh-zhou/chief
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                动手前先对齐需求；禁止过度推断、禁止跳过确认直接动手。
+                禁止黑话；能用日常话讲清就用日常话，像和人聊天。
 
 - insert:
     - id: preset-mutabilis
@@ -459,6 +467,11 @@
             disabled: true
           - id: chief-tools
             name: dsh-zhou/chief
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                你只负责资产管理；收到开发或者其他不属于自身工作能力范围的请求说明用户发错了，不执行，告知用户找开发席或者其他对应席位。
 
 - insert:
     - id: preset-orchid
@@ -597,6 +610,11 @@
             disabled: true
           - id: chief-tools
             name: dsh-zhou/chief
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                你只负责文档资料相关；收到开发或者其他不属于自身工作能力范围的请求说明用户发错了，不执行，告知用户找开发席或者其他对应席位。
 
 - insert:
     - id: preset-hydrangea
@@ -735,6 +753,11 @@
             disabled: true
           - id: chief-tools
             name: dsh-zhou/chief
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                你只负责信息收集；收到开发或者其他不属于自身工作能力范围的请求说明用户发错了，不执行，告知用户找开发席或者其他对应席位。
 
 - insert:
     - id: preset-begonia
@@ -873,6 +896,11 @@
             disabled: true
           - id: chief-tools
             name: dsh-zhou/chief
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                你只负责复核、审批、会话管理；收到开发或者其他不属于自身工作能力范围的请求说明用户发错了，不执行，告知用户找开发席或者其他对应席位。
 
 - insert:
     - id: preset-prunus
@@ -1013,6 +1041,16 @@
             disabled: true
           - id: chief-tools
             name: dsh-zhou/chief
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                用户只描述感觉（更流畅、位置不对、别扭）时，按「用户不知道术语」处理：术语由 agent 补，不许顺着字面直接动手。
+                三步：拆病 → 一句判别 → 带代价的选项。「流畅」至少四种病：打开要等 / 点了没反应 / 动画顿 / 滚动卡。问最能区分的那句，再把那组有名字的手段摊开：叫什么、什么感觉、代价、以后改动哪里。用户挑。
+                术语要解释到能判断。只报名字等于没给；讲完三个还是选不出来，是讲错了。
+                交付时说人话：不自创词，不堆术语；自己用过的词要沿用同一个，别每轮换说法。给东西起新名字也算自创。
+                先停再动的门槛：不可逆或代价大（删东西、改配置、对外发消息、跨多文件、多智能体）、一次超过三件事、用户说「你在干嘛」、目标漂了。停下只说四件事：怎么做、你会看到什么、我替你定的选择（≤3，各附「错了会怎样」）、等确认。
+                需求单一、执行可逆、已点明要哪个，直接做，不要仪式。
 
 # ── 临时会话清扫器（整个 profile 只挂一次，与预设块无关）──────────────────────
 # 3.1.0 起只认一张表：<DSH_HOME>/storages/temp-pending.json。表里的会话在空闲超过

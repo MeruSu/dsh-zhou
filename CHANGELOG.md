@@ -1,3 +1,13 @@
+## 3.30.0 — 2026-12-12
+### 加：六官各带一段 persona —— 只写职位规矩，会变的字段仍走 whoami
+
+用户与主脑先后定了两条全局规矩（先对齐需求、不说黑话），要求写进每个预设的 persona；随后逐席补了「你只负责…」，六官全部到位。
+
+- **六席各一段 `dsh-persona`，放在 plugins 末尾。** `wisteria`（两句全局规矩）、`hydrangea`（信息收集）、`mutabilis`（资产管理）、`begonia`（复核、审批、会话管理）、`orchid`（文档资料相关）、`prunus`（先对齐需求 / 说人话 / 先停再动的门槛，四类感觉拆病、带代价的选项）。文句由用户逐字给出，一处未改。
+- **不写 `complete: true`。** `/node_modules/@deepseek-ai/dsh-persona` 的 `apply` 在 `complete` 为真时会把装配结果里其它 section 全部清掉（只剩这一段），工具定义保留；那是 `temp` 变「空白助手」的手法，六官要的是「在完整系统提示词末尾追加一段」，所以只给 `prefix`。
+- **系统提示词里没有别人在抢这两个位置。** 默认人格（`personaPrefix` / `personaSuffix`）在本 profile 一直是空串，`cordis.yml` 只有 223 B 且没设过；因此这段 persona 是唯一的人设来源，不存在两段叠加。
+- **头注释同步改真。** 原文「新六块刻意不带 persona」已过时，改成「各自带一段 persona：只写与该会话无关的职位规矩；身份、上级、当前任务走 whoami」。
+- **测试换成新不变量。** `test/subagent-presets.test.mjs` 原有一条「六席不带 persona」的守卫，改为：六席各自恰好一条、必须是最后一项、解析到 `@deepseek-ai/dsh-persona`、不带 `complete: true`、不关 runtime context、`prefix` 为非空块标量。全量 42 个测试文件全绿。
 ## 3.29.1 — 2026-12-10
 ### 改：侧栏「今日 token」的采样间隔自适应
 

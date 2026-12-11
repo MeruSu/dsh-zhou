@@ -102,13 +102,20 @@ test('3.0.0: none of the deleted legacy blocks comes back', () => {
   }
 });
 
-test('the six officer blocks ship no persona plugin', () => {
+test('2026-12-12: the six officer blocks each ship exactly one persona that only states the job rule', () => {
   for (const preset of ['wisteria', 'mutabilis', 'orchid', 'hydrangea', 'begonia', 'prunus']) {
     const block = parsed.find((candidate) => candidate.preset === preset);
     assert.ok(block, `a ${preset} block exists`);
     const ids = [...block.chunk.matchAll(/^ {10}- id: ([\w-]+)$/gmu)].map((match) => match[1]);
     assert.ok(ids.length > 0, `${preset}: the block lists plugins`);
-    assert.ok(!ids.includes('persona'), `${preset}: the plugins list carries no persona entry`);
+    assert.equal(ids.filter((id) => id === 'persona').length, 1, `${preset}: exactly one persona entry`);
+    assert.equal(ids[ids.length - 1], 'persona', `${preset}: persona is the last plugin`);
+    assert.match(block.chunk, /name: '@deepseek-ai\/dsh-persona'/u, `${preset}: persona plugin resolved`);
+    assert.equal(/^\s*complete: true$/mu.test(block.chunk), false,
+      `${preset}: persona must not replace the whole system prompt (only temp does that)`);
+    assert.equal(/includeRuntimeContext: false/u.test(block.chunk), false,
+      `${preset}: the officer presets keep the runtime context`);
+    assert.match(block.chunk, /prefix: \|-\n {16}\S/u, `${preset}: persona carries a literal prefix`);
   }
 });
 
