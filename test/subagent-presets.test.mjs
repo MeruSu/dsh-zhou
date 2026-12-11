@@ -102,6 +102,11 @@ test('3.0.0: none of the deleted legacy blocks comes back', () => {
   }
 });
 
+// 2026-12-01 的决定是「六席刻意不带 persona —— 身份按需走 whoami，不做每轮常驻注入」；
+// 2026-12-12 用户逐席给了职位原话，改成六席各带一段。理由：职位级规矩（只负责什么、
+// 别说黑话）每轮都要在场，走 whoami 等于把同一段话每轮让 agent 自己念一遍，还多一次
+// 工具往返；而会变的东西（身份、上级、当前任务）仍然不进 persona，仍走 whoami。
+// 代价是六个席位每轮各多一小段常驻 token（约 40–250 token，见 CHANGELOG 3.30.0）。
 test('2026-12-12: the six officer blocks each ship exactly one persona that only states the job rule', () => {
   for (const preset of ['wisteria', 'mutabilis', 'orchid', 'hydrangea', 'begonia', 'prunus']) {
     const block = parsed.find((candidate) => candidate.preset === preset);
