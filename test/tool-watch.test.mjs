@@ -9,6 +9,7 @@ import {
   diffTools,
   formatNotice,
   groupBySource,
+  partitionNew,
   resolveWatchId,
   sourceOf,
   toolNames,
@@ -70,4 +71,23 @@ test('基线落盘格式稳定', async () => {
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
+})
+
+/* 2026-12-12 实测出来的假警报：开机两秒后 merumem 的 20 个 MCP 工具才连上，
+   被当成「新装了 20 个工具」通知了一遍。MCP server 是异步连的，预热窗内冒出来
+   的那批应当吸收进基线；窗口之外的、以及任何非 MCP 的新工具照常报。 */
+test('预热窗内只吸收 MCP 工具，非 MCP 照报', () => {
+  const added = ['mcp__merumem__recall', 'jo_recall']
+  const warm = partitionNew({ added, now: 1_000, startedAt: 0, warmupMs: 120_000 })
+  assert.deepEqual(warm.absorb, ['mcp__merumem__recall'])
+  assert.deepEqual(warm.report, ['jo_recall'])
+
+  const cool = partitionNew({ added, now: 200_000, startedAt: 0, warmupMs: 120_000 })
+  assert.deepEqual(cool.absorb, [])
+  assert.deepEqual(cool.report, added)
+
+  // 只有 MCP 时，预热内一条都不报，收尾干净
+  const onlyMcp = partitionNew({ added: ['mcp__a__b'], now: 10, startedAt: 0 })
+  assert.deepEqual(onlyMcp.report, [])
+  assert.deepEqual(onlyMcp.absorb, ['mcp__a__b'])
 })

@@ -34,6 +34,11 @@ export const DEFAULT_CONFIG = Object.freeze({
   pollMinutes: 5,
   /** 工具消失不报（卸载、改名都是噪音）。 */
   reportRemovals: false,
+  /**
+   * 启动预热：MCP server 是异步连上的，开机头几十秒才冒出来的那批不是「新装了插件」。
+   * 预热内的 MCP 工具直接吸收进基线，不叫醒人；非 MCP 的新工具照常报。
+   */
+  warmupMs: 120_000,
 });
 
 /** 指针文件：`{"watchId": "session-staffing"}`。坏文件当没读到。 */
@@ -77,6 +82,22 @@ export function groupBySource(tools) {
     groups.set(key, list);
   }
   return groups;
+}
+
+/**
+ * 把「新增」分成要报的和要吸收的。
+ *
+ * 开机预热窗内冒出来的 MCP 工具是 server 连上得慢，不是新装的东西——报它等于每次
+ * 启动都喊一次狼来了。窗口外的 MCP 工具、以及任何时刻的非 MCP 工具照常报。
+ */
+export function partitionNew({ added, now, startedAt, warmupMs = DEFAULT_CONFIG.warmupMs } = {}) {
+  const list = Array.isArray(added) ? added : [];
+  const warming = Number.isFinite(now) && Number.isFinite(startedAt) && now - startedAt < warmupMs;
+  if (!warming) return { report: list, absorb: [] };
+  return {
+    report: list.filter((tool) => sourceOf(tool) === undefined),
+    absorb: list.filter((tool) => sourceOf(tool) !== undefined),
+  };
 }
 
 export function formatNotice({ added, total, addedAt } = {}) {
@@ -128,6 +149,7 @@ function visibleTools(ctx) {
 
 export function apply(ctx, config = {}) {
   const settings = { ...DEFAULT_CONFIG, ...config };
+  const startedAt = Date.now();
   const home = () => process.env.DSH_HOME ?? process.cwd();
   const logger = ctx.logger ?? console;
 
@@ -178,7 +200,17 @@ export function apply(ctx, config = {}) {
       }
       const added = diffTools(baseline, names);
       if (added.length === 0) return undefined;
+      const { report, absorb } = partitionNew({
+        added,
+        now: Date.now(),
+        startedAt: settings.startedAt ?? startedAt,
+        warmupMs: settings.warmupMs,
+      });
       await persist(names);
+      if (absorb.length > 0) {
+        logger.info?.(`tool-watch: 预热内吸收 ${absorb.length} 个（MCP 连上得慢，不算新装）：${absorb.join(', ')}`);
+      }
+      if (report.length === 0) return undefined;
       let pointer;
       try {
         pointer = await readJson(pointerPath(home()));
@@ -186,9 +218,9 @@ export function apply(ctx, config = {}) {
         pointer = undefined;
       }
       const target = resolveWatchId({ file: pointer, config: settings });
-      const text = formatNotice({ added, total: names.length, addedAt: new Date().toLocaleString('zh-CN', { hour12: false }) });
+      const text = formatNotice({ added: report, total: names.length, addedAt: new Date().toLocaleString('zh-CN', { hour12: false }) });
       const delivered = await deliver(text, target);
-      logger.info?.(`tool-watch: 新增 ${added.length} 个（${added.join(', ')}），${delivered ? `已通知 ${target}` : '没有送达'}`);
+      logger.info?.(`tool-watch: 新增 ${report.length} 个（${report.join(', ')}），${delivered ? `已通知 ${target}` : '没有送达'}`);
       return undefined;
     } catch (error) {
       logger.warn?.(`tool-watch: 检查失败：${error instanceof Error ? error.message : String(error)}`);
