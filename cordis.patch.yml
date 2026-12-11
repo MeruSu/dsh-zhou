@@ -183,7 +183,7 @@
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: true
-          - id: chief-tools
+          - id: mps-tools
             name: dsh-zhou/chief
 
 - insert:
@@ -321,7 +321,7 @@
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: true
-          - id: chief-tools
+          - id: mps-tools
             name: dsh-zhou/chief
           - id: persona
             name: '@deepseek-ai/dsh-persona'
@@ -465,7 +465,7 @@
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: true
-          - id: chief-tools
+          - id: mps-tools
             name: dsh-zhou/chief
           - id: persona
             name: '@deepseek-ai/dsh-persona'
@@ -608,7 +608,7 @@
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: true
-          - id: chief-tools
+          - id: mps-tools
             name: dsh-zhou/chief
           - id: persona
             name: '@deepseek-ai/dsh-persona'
@@ -751,7 +751,7 @@
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: true
-          - id: chief-tools
+          - id: mps-tools
             name: dsh-zhou/chief
           - id: persona
             name: '@deepseek-ai/dsh-persona'
@@ -894,7 +894,7 @@
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: true
-          - id: chief-tools
+          - id: mps-tools
             name: dsh-zhou/chief
           - id: persona
             name: '@deepseek-ai/dsh-persona'
@@ -1039,7 +1039,7 @@
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: true
-          - id: chief-tools
+          - id: mps-tools
             name: dsh-zhou/chief
           - id: persona
             name: '@deepseek-ai/dsh-persona'

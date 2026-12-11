@@ -245,7 +245,7 @@ $env:MEMO_MODULE = '<另一个仓库>\lib\chief\memo.js'; node tools/memo-probe.
 
 ### 层级刻度（3.1.0：放到 `storages/` 里）
 
-刻度与 `leaderPattern` 都**优先从 `<DSH_HOME>/storages/session-layout.json` 读**，其次才是预设块里 `chief-tools` 的 `config`，最后是默认值：
+刻度与 `leaderPattern` 都**优先从 `<DSH_HOME>/storages/session-layout.json` 读**，其次才是预设块里 `mps-tools` 的 `config`，最后是默认值：
 
 ```json
 { "rootLevel": 3, "leaderPattern": "lead" }

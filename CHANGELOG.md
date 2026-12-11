@@ -1,3 +1,14 @@
+## 3.30.1 — 2026-12-12
+### 改：`chief-tools` → `mps-tools`，并修掉 `chief.js` 里那段已经过时的头注释
+
+用户原话：「问题是我们现在已经没有 chief 了」——顺着查出来两处历史遗留。
+
+- **插件名还叫 chief。** 预设 `preset-chief` 已在 3.0.0 删除（测试里有守卫不许它回来），但插件 `dsh-zhou/chief` 仍被七个预设各挂一份，它在 YAML 里的 row id 是 `chief-tools`。
+- **头注释在撒谎。** 原文写「A chief-preset Session gets the five coordination tools (mps_list / mps_send / mps_read / mps_new / mps_find)… Every other preset gets a single mps_send tool」——这几个工具名早就不存在了，可见性也不是按「是不是 chief」判的，是按当前会话的 preset id（`COORDINATOR_PRESETS`）。
+- **改名范围**：`cordis.patch.yml` 七处 row id、`lib/chief/index.js` 的 `export const name` 与两条日志文案、`lib/chief/tools.js` 的注册注释、`README.md:248`。
+- **没动**：包导出路径 `dsh-zhou/chief`（`package.json` 的 `"./chief"`），已有 profile 与插件按它引用，改名等于破坏兼容；CHANGELOG 里的历史条目保持原样，它们是当时的记录。
+- **新注释写的是实况**：所有预设（含 temp）拿到基础工具 `mps_whoami` / `mps_send` / `mps_read` / `mps_now` / `mps_memo` / `mps_speak`；六官额外拿到协调与治理工具 `mps_list` / `mps_new` / `mps_find` / `mps_task` / `mps_set_preset` / `mps_remove` / `mps_keep` / `mps_temp`。
+- 42 个测试文件全绿（没有测试引用 `chief-tools` 这个字符串）。
 ## 3.30.0 — 2026-12-12
 ### 加：六官各带一段 persona —— 只写职位规矩，会变的字段仍走 whoami
 
