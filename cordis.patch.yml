@@ -1071,6 +1071,20 @@
         sweepMinutes: 10
         logRetentionDays: 7
 
+# 3.30.2 工具观察：工具表里出现新工具时，叫醒一个人去判断它留不留。
+# 和 mainbrain.json / approver.json 同一个套路 —— 谁接这件事写在
+# <DSH_HOME>/session-core/toolwatch.json（{"watchId": "session-staffing"}），
+# 用户改文件即换人；文件缺失或坏了，落到下面的 target，再落到代码默认值。
+# 只提醒：不动 tool-manager、不改任何工具的可见性，也不替人做取舍；
+# 只报新增（卸载、改名是噪音）。基线在 storages/tool-watch-state.json。
+- insert:
+    - id: tool-watch
+      name: dsh-zhou/tool-watch
+      config:
+        target: session-staffing
+        settleMs: 1500
+        pollMinutes: 5
+
 # 3.21.0 语音：/meru-speak/config|synthesize|pending|report|mute 五条路由。
 # 密钥只从 <DSH_HOME>/dsh-zhou/speech.json 读，路由只回 hasKey，不回 key 本身。
 # 这个 row 只做 Host 侧（取音频、记静音）；播放器与队列在浏览器半边 client.js 里。

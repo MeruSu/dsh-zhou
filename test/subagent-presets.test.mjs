@@ -37,7 +37,7 @@ function blocks() {
   // Host instead of trusting its own localStorage mirror).
   // The bare row is named by the bare package specifier, which is what lets
   // dsh-client-modules attach client.js, and its module is graph-host.js.
-  assert.equal(parts.length - 1, 15, 'the patch document has fifteen top-level inserts (seven presets plus eight host rows)');
+  assert.equal(parts.length - 1, 16, 'the patch document has sixteen top-level inserts (seven presets plus nine host rows: 3.30.2 added tool-watch)');
   return parts.slice(1).map((chunk) => {
     const id = (chunk.match(/^ {4}- id: preset-([\w-]+)/m) ?? [])[1];
     // `preset-*` is the preset block namespace; a host row must never be read as
