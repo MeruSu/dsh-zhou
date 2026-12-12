@@ -2228,8 +2228,69 @@ function speechCacheKey(messageId, voice, model) {
       presetSessionIdFromProps,
     })
 
+  /* 3.31.1 — follow the Session that just spoke.
+     `mps_speak` writes <DSH_HOME>/dsh-meru/focus.json on the Host; this is the
+     only reader. It does one thing: switch the left column to that Session. No
+     flash, no dialog, no window layering, and it never asks whether the user is
+     typing — a spoken line is the user asking to be taken there.
+     A hidden tab skips its beats so a background page cannot steal the view back,
+     and anything unreadable is silence, not an error the user has to see. */
+  const FOCUS_POLL_MS = 1500
+  const FOCUS_FRESH_MS = 60000
+
+  const focusFromBody = (body) => {
+    const focus = body && typeof body === 'object' ? body.focus : null
+    if (!focus || typeof focus !== 'object') return null
+    if (typeof focus.sessionId !== 'string' || focus.sessionId === '') return null
+    if (typeof focus.at !== 'number' || !Number.isFinite(focus.at)) return null
+    return { sessionId: focus.sessionId, at: focus.at }
+  }
+
+  /* One beat of the poll, with every outside thing injected so a test can drive
+     it: no timer, no real fetch, no real window. Returns the new watermark. */
+  const focusStep = async ({ fetchImpl, openSession, now, visibility, lastAt }) => {
+    if (visibility !== 'visible') return { opened: false, lastAt }
+    let body
+    try {
+      const response = await fetchImpl('/dsh-zhou/focus', { cache: 'no-store' })
+      body = response && response.ok === true ? await response.json() : null
+    } catch (error) {
+      console.warn('dsh-zhou: focus poll failed', error)
+      return { opened: false, lastAt }
+    }
+    const focus = focusFromBody(body)
+    if (!focus) return { opened: false, lastAt }
+    if (focus.at <= lastAt) return { opened: false, lastAt }
+    if (now - focus.at > FOCUS_FRESH_MS) return { opened: false, lastAt }
+    if (typeof openSession !== 'function') return { opened: false, lastAt }
+    openSession(focus.sessionId)
+    return { opened: true, lastAt: focus.at }
+  }
+
+  module.exports.focus = Object.freeze({ FOCUS_POLL_MS, FOCUS_FRESH_MS, focusFromBody, focusStep })
+
     module.exports.inject = ['slots', 'uiWorkspace', 'remote']
     module.exports.apply = (ctx) => {
+      /* 3.31.1 — registered before every service check below: following the Session
+         that just spoke depends on neither slots nor React nor the graph, so a page
+         without them still gets switched. Polling belongs to the page, not to a
+         component: the player is mounted per message, the page is not. */
+      let focusLastAt = 0
+      const focusTick = () => {
+        let workspace
+        try { workspace = ctx.get('uiWorkspace') } catch (error) { workspace = undefined }
+        const open = workspace && typeof workspace.openSession === 'function'
+          ? (sessionId) => { try { workspace.openSession(sessionId) } catch (error) { console.warn('dsh-zhou: openSession failed', error) } }
+          : undefined
+        focusStep({
+          fetchImpl: (input, init) => fetch(input, init),
+          openSession: open,
+          now: Date.now(),
+          visibility: document.visibilityState,
+          lastAt: focusLastAt,
+        }).then((next) => { focusLastAt = next.lastAt })
+      }
+      window.setInterval(focusTick, FOCUS_POLL_MS)
       const slots = ctx && ctx.get ? ctx.get('slots') : undefined
       diag('apply', { hasSlots: String(Boolean(slots)), inject: String(typeof (slots && slots.inject)) })
       if (!slots || typeof slots.register !== 'function') { console.warn('dsh-zhou: slots service unavailable'); return }

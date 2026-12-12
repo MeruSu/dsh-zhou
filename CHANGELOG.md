@@ -1,3 +1,18 @@
+## 3.31.1 — 2026-12-12
+### 加：`mps_speak` 说完话，把说话的那个会话抢到前台
+
+用户原话：「agent 调 `mps_speak` 朗读时，GUI 顺便切到调用它的那个会话（"让自己抢到展示"）」。
+
+写和切都在 dsh-zhou：宿主侧写完文件，本包自带的客户端半边轮询它、调 `uiWorkspace.openSession` 切过去。不依赖 dsh-meru，也不装任何跨插件接口，只靠一个文件解耦。
+
+- **契约**：`<DSH_HOME>/dsh-meru/focus.json`，内容 `{"sessionId":"<调用者会话 id>","at":<毫秒>,"reason":"speak"}`；目录不存在就建。
+- **时机**：只在 `core.speak()` 回 `ok === true`（已入队）之后写；`ok: false` 不写——被拒的朗读没有发生过，就不该抢前台。
+- **失败策略**：写文件抛错一律吞掉，只 `console.warn`，`mps_speak` 的返回值一字不改。抢前台是副作用，不是结果。
+- **调用者 id**：取 `senderOf(exec).id`；`mps_speak.execute` 因此从 `(args)` 变成 `(args, exec)`。拿不到 id 就不写，绝不写空串——空 id 对读的一方等于「切到没有人」。
+- **output schema 不加字段**（这是副作用）；工具描述加一句「同时把调用它的会话切到前台（页面开着时生效）」。
+- **读与切**：客户端半边 `client.js` 每 1500ms 取一次 `GET /dsh-zhou/focus`（宿主侧 `lib/chief/focus.js` 注册的路由），`at` 比上次新、且在 60s 内、页面可见时才调 `uiWorkspace.openSession(sessionId)`；同一条请求不重复切，切失败只 warn。
+- 测试 15 条：`test/chief/speak-focus.test.mjs` 4 条（接受→文件内容与 `at` 合理；拒绝→不写；写失败→返回值不变且只有一行警告；无调用者 id→不写）+ `test/chief/focus.test.mjs` 11 条（只认合法 sessionId、过期不切、隐藏页不发请求、同 at 不重复切、405 只放 GET/HEAD 等）。
+- `node run-shards.mjs 4` → **files=139 pass=139 bad=0**。
 ## 3.31.0 — 2026-12-12
 ### 改：工具面收窄 —— 砍掉 `mps_whoami` / `mps_rename`，`mps_memo` 用头部展示身份，`mps_set_info` 管标题与职位
 
