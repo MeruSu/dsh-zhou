@@ -133,7 +133,7 @@ description: <这个人格在什么情况下该读这份纪律>
 - 加载本技能时做一次检查；
 - 主脑换人时改（插件不会猜，改这件事只有人/主脑自己做）。
 
-**怎么验**：读回比对——`mainBrainId` 必须等于当前主脑的 `sessionId`（自己的 id 从 `mps_whoami` 的 `sessionId` 或 `mps_info` 的 `host` 一段取）。
+**怎么验**：读回比对——`mainBrainId` 必须等于当前主脑的 `sessionId`（自己的 id 从 `mps_memo` 头部的 `sessionId` 或 `mps_info` 的 `host` 一段取）。
 
 **不在就建、不对就改**：先备份到 `cangku/` 并记 sha256，再写。插件启动时若文件缺失会按「config 显式 `mainBrainId` > 文件 > 内置默认」写回一份，所以正常装完不需要手建；**换主脑必须手改**，因为那是人的决定，不是能猜出来的状态。
 

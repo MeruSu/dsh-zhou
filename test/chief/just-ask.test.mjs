@@ -208,7 +208,7 @@ test('temp can send, and it does not get the coordination tools', () => {
     const visible = regs.filter((entry) => (typeof entry.when === 'function' ? entry.when(activation(preset)) : true)).map((entry) => entry.name);
     assert.ok(visible.includes('mps_send'), `${preset} must be able to send`);
     // mps_handover is deliberately ungated since 1.7.0, so it is not in this list.
-    for (const gated of ['mps_new', 'mps_read', 'mps_remove', 'mps_set_preset', 'mps_rename', 'mps_task']) {
+    for (const gated of ['mps_new', 'mps_read', 'mps_remove', 'mps_set_preset', 'mps_task']) {
       assert.equal(visible.includes(gated), false, `${preset} must not get ${gated}`);
     }
   }

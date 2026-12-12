@@ -1,3 +1,15 @@
+## 3.31.0 — 2026-12-12
+### 改：工具面收窄 —— 砍掉 `mps_whoami` / `mps_rename`，`mps_memo` 用头部展示身份，`mps_set_info` 管标题与职位
+
+用户原话：「mps_whoami 砍了 / mps_memo 的前面拼上 sessionId、name（标题）、description、leader（上级）、subs、职位 / mps_memo 的参数改 正文 name description leader positions / mps_set_info 加个设置其他会话 name positions，默认 dry_run false」——`dry_run` 经确认保持默认 `true`。
+
+- **删 `mps_whoami`**：读自己那一行的活改由 `mps_memo` 的头部承担——六行固定顺序 `sessionId / name / description / leader / subs / positions`，读和写都带。
+- **删 `mps_rename`**：改标题并入 `mps_set_info` 的 `name` 参数，内部仍走活会话实例的 `rename()`，不碰账本、不手改投影缓存；冷会话报 `E_SETINFO_NOT_LIVE`，不唤醒。
+- **`mps_memo` 扩参数**：`content`/`name`/`description`/`leader`/`positions`。只给行字段不给 `content` 时 memo 文件不动，只改名册行；都不给 = 只读。
+- **`mps_set_info` 扩字段**：新增 `name`、`positions`；`changed` 如实列出真写了的字段；`dry_run` 仍默认 `true`。
+- **`positions` 单值字符串**，最长 64 字符（`lib/chief/roster.js` 的 `MAX_POSITIONS_CHARS`）。
+- **修**：`renameLiveSession` 拒绝分支曾返回 `{...base}` 而 base 里 `ok:true`，等于「失败也报成功」；`mps_memo.execute` 插入 `await` 后未改成 `async`，`node --check` 直接报语法错。
+- 测试：删 10 条（whoami 整个文件 + 一个一直 skipped 的 rename 集成文件）、加 6 条（set-info 3 条、memo 3 条），`node run-shards.mjs 4` → **files=137 pass=137 bad=0**。
 ## 3.30.3 — 2026-12-12
 ### 修：开机两秒就报警 —— MCP server 是异步连的，不该算「新装了工具」
 

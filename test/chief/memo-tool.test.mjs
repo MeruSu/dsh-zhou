@@ -266,3 +266,38 @@ test('closing a task marks its line done — the one automatic edit the memo all
   assert.ok(after.includes('[等谁] 等 worker 回报'), 'only the finished task line changes');
   assert.ok(after.includes('先读设计稿。'), 'other columns are untouched');
 });
+
+
+// ---------------------------------------------------------------------------
+// 3.27.0: `mps_memo` also answers "who am I" (the header block) and can write the
+// caller's own roster row, now that `mps_whoami` and `mps_rename` are gone.
+// ---------------------------------------------------------------------------
+
+test('3.27.0: every reply starts with the six-field header, in the fixed order', async () => {
+  const { regs } = makeHost();
+  const memo = regs.find((entry) => entry.name === 'mps_memo').definition;
+  const read = await memo.execute({}, exec(DEV));
+  const fields = read.header.split('\n').map((line) => line.split(':')[0].trim());
+  assert.deepEqual(fields, ['sessionId', 'name', 'description', 'leader', 'subs', 'positions'], 'fixed field order');
+  const rendered = memo.output.render({}, read).map((block) => block.text).join('\n');
+  assert.equal(rendered.startsWith('sessionId:'), true, 'the header is printed before everything else');
+});
+
+test('3.27.0: description and positions are written on the own row without touching the memo file', async () => {
+  const { core, regs } = makeHost();
+  const memo = regs.find((entry) => entry.name === 'mps_memo').definition;
+  const before = fs.existsSync(memoPath(DEV));
+  const value = await memo.execute({ description: '看门', positions: '验收' }, exec(DEV));
+  assert.equal(value.ok, true, value.message);
+  assert.deepEqual([...value.row].sort(), ['description', 'positions']);
+  assert.equal(fs.existsSync(memoPath(DEV)), before, 'a row-only call creates no memo file');
+  assert.equal(core.roster.entries.get(DEV).positions, '验收');
+});
+
+test('3.27.0: a bad positions value is refused before anything is written', async () => {
+  const { regs } = makeHost();
+  const memo = regs.find((entry) => entry.name === 'mps_memo').definition;
+  const value = await memo.execute({ positions: 'x'.repeat(65) }, exec(DEV));
+  assert.equal(value.ok, false);
+  assert.equal(value.code, 'E_MEMO_POSITIONS');
+});

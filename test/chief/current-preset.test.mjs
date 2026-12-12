@@ -71,8 +71,12 @@ const coreText = readFileSync(new URL('../../lib/chief/core.js', import.meta.url
 const toolsText = readFileSync(new URL('../../lib/chief/tools.js', import.meta.url), 'utf8')
 assert.match(coreText, /const presetName = this\.#currentPresetOf\(\{ sessionId: row\.sessionId, cwd: row\.cwd, preset: headerPreset \}\);/)
 assert.match(coreText, /#currentPresetOf\(row\) \{[\s\S]*?resolveCurrentPreset\(/)
-assert.match(toolsText, /preset: row\.preset \|\| presetOf\(\{ agent: exec\?\.agent \}\) \|\| '',/)
-ok.push('list, whoami and set_preset all read the resolved preset')
+// 3.27.0: `mps_whoami` is gone, so its `preset: row.preset || presetOf(...)` line went with it.
+// `mps_memo`'s header carries the six fields the user asked for and no preset; the two
+// remaining readers of the resolved preset are the listing and the preset writer.
+assert.match(coreText, /#currentPresetOf\(\{ row \}\)|presetOf\(activation\)|#currentPresetOf\(/, 'the preset resolver is still wired into core')
+assert.match(toolsText, /const coordinatorOnly = \(activation\) => COORDINATOR_PRESETS\.includes\(presetOf\(activation\)\);/u, 'the tool gates read the resolved preset')
+ok.push('list and set_preset both read the resolved preset')
 
 rmSync(root, { recursive: true, force: true })
 console.log('current-preset.test: 全部断言通过(' + ok.length + ' 组;' + ok.join(' / ') + ')')

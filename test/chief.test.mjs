@@ -84,7 +84,7 @@ function makeCtx() {
       },
     },
     // No optional service is available in the stub Host: every `ctx.get` misses,
-    // which is exactly the "service not installed" path mps_rename must survive.
+    // which is exactly the "service not installed" path mps_set_info must survive.
     get() { return undefined; },
     logger: { info() {} },
   };
@@ -145,7 +145,6 @@ const MPS_TOOLS = [
   'mps_now',
   'mps_read',
   'mps_remove',
-  'mps_rename',
   'mps_send',
   'mps_set_info',
   'mps_set_preset',
@@ -153,38 +152,37 @@ const MPS_TOOLS = [
   'mps_task',
   'mps_temp',
   'mps_wait',
-  'mps_whoami',
 ];
 
 /** Everything except the branch-only `mps_expand`: a coordinator sees these 16. */
 const COORDINATION_TOOLS = MPS_TOOLS.filter((name) => name !== 'mps_expand');
 
 /** What every preset sees, 六官 included. 1.7.0: handover; 2.9.0: memo; 3.1.0: keep. */
-const EVERYONE_TOOLS = ['mps_handover', 'mps_info', 'mps_keep', 'mps_list', 'mps_mail', 'mps_memo', 'mps_now', 'mps_send', 'mps_speak', 'mps_temp', 'mps_wait', 'mps_whoami'];
+const EVERYONE_TOOLS = ['mps_handover', 'mps_info', 'mps_keep', 'mps_list', 'mps_mail', 'mps_memo', 'mps_now', 'mps_send', 'mps_speak', 'mps_temp', 'mps_wait'];
 
 /** The coordination pair: 六官 only since 3.0.0. */
 const REPLY_TOOLS = ['mps_task'];
 
 const sort = (names) => [...names].sort();
 
-test('the mps_* surface is exactly the 21 declared tools, and no chief_* survives', () => {
+test('the mps_* surface is exactly the 19 declared tools, and no chief_* survives', () => {
   const { bus } = makeBus();
   const { ctx, regs } = makeCtx();
   registerTools(ctx, bus);
   const registered = regs.map((entry) => entry.name);
   const unique = new Set(registered);
   assert.equal(unique.size, registered.length, `every tool name is registered once: ${sort([...unique]).join(', ')}`);
-  assert.equal(unique.size, 21, `exactly 21 tools expected, got ${unique.size}: ${sort([...unique]).join(', ')}`);
+  assert.equal(unique.size, 19, `exactly 19 tools expected, got ${unique.size}: ${sort([...unique]).join(', ')}`);
   for (const name of MPS_TOOLS) assert.ok(unique.has(name), `${name} must be registered`);
   assert.deepEqual(registered.filter((name) => name.startsWith('chief_')), [], 'no chief_* tool may be registered');
 });
 
-test('a 六官 head preset sees every coordination tool — 20 in total, expand excluded', () => {
+test('a 六官 head preset sees every coordination tool — 18 in total, expand excluded', () => {
   const { bus } = makeBus();
   const { ctx, regs } = makeCtx();
   registerTools(ctx, bus);
   const visible = visibleNames(regs, 'wisteria');
-  assert.equal(visible.length, 20, `a coordinator must see exactly 20 tools, got ${visible.length}`);
+  assert.equal(visible.length, 18, `a coordinator must see exactly 18 tools, got ${visible.length}`);
   assert.deepEqual(visible, sort(COORDINATION_TOOLS));
 });
 
@@ -209,7 +207,7 @@ test('mps_expand shows up only for a Session that is a branch', () => {
   assert.equal(entry.when({}), false, 'no identity means no tool');
 });
 
-test('every other preset sees only the always-on eight, busy or idle', () => {
+test('every other preset sees only the always-on set, busy or idle', () => {
   // 2.2.0: `mps_send` is open to every preset again (it is how anyone answers or
   // reports), while `mps_task` stays a coordination tool.
   for (const replyWork of [false, true]) {
@@ -226,7 +224,7 @@ test('every other preset sees only the always-on eight, busy or idle', () => {
   }
 });
 
-test("lib/chief has no name: 'bus_ residue and exactly twenty-one name: 'mps_ tools", () => {
+test("lib/chief has no name: 'bus_ residue and exactly nineteen name: 'mps_ tools", () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const source = fs.readFileSync(path.join(here, '..', 'lib', 'chief', 'tools.js'), 'utf8');
   const busCount = (source.match(/name: 'bus_/g) || []).length;
@@ -234,7 +232,7 @@ test("lib/chief has no name: 'bus_ residue and exactly twenty-one name: 'mps_ to
   const chiefCount = (source.match(/name: 'chief_/g) || []).length;
   assert.equal(busCount, 0, "no `name: 'bus_` tool residue expected");
   assert.equal(chiefCount, 0, "no `name: 'chief_` tool may remain");
-  assert.equal(mpsCount, 21, 'exactly twenty-one `name: \'mps_` tools expected');
+  assert.equal(mpsCount, 19, 'exactly nineteen `name: \'mps_` tools expected');
 });
 
 test("no model-facing text still names a `bus_` tool", () => {
@@ -308,20 +306,6 @@ test('3.10.0: mps_send carries just_ask, and the worker switch is gone', () => {
   assert.equal(parameters.required.includes('mode'), false);
 });
 
-test('mps_rename is coordinator-only (the six 六官), never a worker', async () => {
-  const { bus } = makeBus();
-  const { ctx, regs } = makeCtx();
-  registerTools(ctx, bus);
-  const entry = regs.find((row) => row.name === 'mps_rename');
-  assert.ok(entry, 'mps_rename should be registered');
-  assert.equal(entry.when(activation('wisteria')), true);
-  assert.equal(entry.when(activation('prunus')), true);
-  assert.equal(entry.when(activation('temp')), false);
-
-  const notLive = await entry.definition.execute({ sessionId: 'gone-1', newTitle: 'x' }, execAs('wisteria'));
-  assert.equal(notLive.ok, false);
-  assert.equal(notLive.code, 'E_SESSION_RENAME_NOT_LIVE');
-});
 
 test('2026-12-01: the six 六官 presets carry the coordination surface, workers do not', () => {
   const { bus } = makeBus();
@@ -329,7 +313,7 @@ test('2026-12-01: the six 六官 presets carry the coordination surface, workers
   registerTools(ctx, bus);
   const coordination = [
     'mps_new', 'mps_read', 'mps_find',
-    'mps_task', 'mps_rename', 'mps_set_preset', 'mps_remove',
+    'mps_task', 'mps_set_info', 'mps_set_preset', 'mps_remove',
   ];
   // 六个工作区负责人：加进来是为了「一个不能派活的头儿只是个头衔」。
   for (const preset of ['wisteria', 'mutabilis', 'orchid', 'hydrangea', 'begonia', 'prunus']) {
@@ -374,43 +358,8 @@ test('2026-12-02: the six 六官 heads may also re-point reporting lines (mps_se
     assert.equal(entry.when(activation(preset)), false, `${preset} 不该能改 leader`);
   }
   // 这道门只放 leader，不能顺手把改名 / 改预设也带出去。
-  for (const name of ['mps_rename', 'mps_set_preset', 'mps_remove']) {
+  for (const name of ['mps_set_info', 'mps_set_preset', 'mps_remove']) {
     const other = regs.find((row) => row.name === name);
     assert.equal(other.when(activation('temp')), false, `temp 不该拿到 ${name}`);
   }
-});
-
-test('mps_rename reports a missing title service instead of throwing', async () => {
-  const live = { id: 'live-1' };
-  const { bus } = makeBus({ storeMap: { 'live-1': live } });
-  const { ctx, regs } = makeCtx();
-  registerTools(ctx, bus);
-  const entry = regs.find((row) => row.name === 'mps_rename');
-  const value = await entry.definition.execute({ sessionId: 'live-1', newTitle: '新标题' }, execAs('chief'));
-  assert.equal(value.ok, false);
-  assert.equal(value.code, 'E_SESSION_RENAME_UNAVAILABLE');
-});
-
-test('mps_rename rewrites the title through the service and reads it back', async () => {
-  const seen = { title: '旧标题' };
-  const live = { id: 'live-2' };
-  const { bus } = makeBus({ storeMap: { 'live-2': live } });
-  const { ctx, regs } = makeCtx();
-  const titles = {
-    get: () => ({ title: seen.title }),
-    rename: async (_session, next) => { seen.title = next; return { title: next, eventSeq: 0, source: { kind: 'user' } }; },
-  };
-  ctx.get = (name) => (name === 'sessionTitle' ? titles : undefined);
-  registerTools(ctx, bus);
-  const entry = regs.find((row) => row.name === 'mps_rename');
-
-  const blank = await entry.definition.execute({ sessionId: 'live-2', newTitle: '   ' }, execAs('chief'));
-  assert.equal(blank.code, 'E_SESSION_RENAME_ARGS');
-
-  const value = await entry.definition.execute({ sessionId: 'live-2', newTitle: '新标题' }, execAs('chief'));
-  assert.equal(value.ok, true);
-  assert.equal(value.previousTitle, '旧标题');
-  assert.equal(value.title, '新标题');
-  assert.equal(value.source, 'user');
-  assert.equal(seen.title, '新标题');
 });

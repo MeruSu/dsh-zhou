@@ -79,10 +79,9 @@
 | `mps_find` | 出处检索：谁做了什么、什么时候做的（`text` 正文 / `actions` 工具调用 / `both`），默认只看 7 天；`mentions`/`interrupted` 仍是卡内模式。**3.16.0 起默认走账本检索**：不再走宿主会话索引、默认窗 7 天、旧参数 `question` 等价 `mode:"text"` | 协调者（六官） |
 | `mps_read` | 读对方最近说了什么（只读，不打扰它）；`full` 能看到调用与思考，`mps_task action:"context"` 也能看上下文 | 协调者（六官） |
 | `mps_expand` | 按 `[evt a–b]` 指针取原始事件（交接单裁剪后回原文看） | 只有分支会话（`forkedFrom` 或交接单记录里对得上） |
-| `mps_rename` | 给会话起个能认得出的名字 | 协调者（六官） |
 
-> **名字只有一个：标题，而且只有一处权威。** 花名册不存 `name` 也不存 `title`（1.4.0/1.4.1 依次退役，旧字段在载入时一次清掉，日志 `identity retired — removed name N, title M`）；显示与寻址一律现读会话标题：列表走宿主给自己的会话行，列表之外（任务视图、寻址回执）走 `storages/session_projcache/sessions/<id>.json` 的 `record.rows.title.val`，读不到就显示 `(未命名 <前8位>)`，绝不猜。`mps_list`、`mps_whoami`、回执里显示的都是会话当前标题；给 `to` / `session` / `assignee` 传名字时，先按完整 sessionId 匹配，再按标题唯一子串匹配，歧义会报错并列出候选。
-| `mps_set_info` | 改会话的花名册行：`leader`（谁向谁汇报，`null` 清空成树根）与 `description`（一句话职责，`''` 清除），当场落盘；`description` 只能照给定内容写，不猜 | **只有六官**（其它预设连工具都看不到） |
+> **名字只有一个：标题，而且只有一处权威。** 花名册不存 `name` 也不存 `title`（1.4.0/1.4.1 依次退役，旧字段在载入时一次清掉，日志 `identity retired — removed name N, title M`）；显示与寻址一律现读会话标题：列表走宿主给自己的会话行，列表之外（任务视图、寻址回执）走 `storages/session_projcache/sessions/<id>.json` 的 `record.rows.title.val`，读不到就显示 `(未命名 <前8位>)`，绝不猜。`mps_list`、`mps_memo` 的头部、回执里显示的都是会话当前标题；给 `to` / `session` / `assignee` 传名字时，先按完整 sessionId 匹配，再按标题唯一子串匹配，歧义会报错并列出候选。
+| `mps_set_info` | 改会话的花名册行：`name`（标题，走宿主标题服务，冷会话报 NOT_LIVE 不唤醒）、`leader`（谁向谁汇报，`null` 清空成树根）、`description`（一句话职责，`''` 清除）、`positions`（职位，一个字符串）；当场落盘，`dry_run` 默认 `true` | **只有六官**（为什么标题不另设工具：`mps_rename` 已并入这里） |
 | `mps_set_preset` | 改正某个会话被记录的预设（只追加事件；当前这一轮不换 Agent，下次打开才生效） | 协调者（六官） |
 | `mps_remove` | 把一个子智能体从父对话里摘掉（原位中和 catalog，失败逐字节回滚） | 协调者（六官） |
 | `mps_keep` | 把一个会话从待清理表里拿掉：只出表，不删除不归档（不在表里不算错） | 所有预设 |
@@ -257,11 +256,11 @@ $env:MEMO_MODULE = '<另一个仓库>\lib\chief\memo.js'; node tools/memo-probe.
 
 **这是显示刻度，不是权限。** 默认 `listVisibility: 'all'` 下它不决定谁能看见谁（见上一条）；只有显式配 `listVisibility: 'hierarchy'` 时它才参与可见性计算。它也不限制谁能给谁发消息。
 
-关系图的配色也按这个刻度走（3.1.0）：<span>0 橙 `#d97757`</span> / 1 紫 `#9B72CB` / 2 蓝 `#6a9bcc` / 3 绿 `#10A37F` / 4 及以后灰 `#b0aea5`；节点大小同理。以前按预设名配色，而那张表认的四个预设 3.0.0 已经不存在，所以全是灰。`/meru-graph/sessions` 的每一行同时给三个数，含义各不相同：`rank` = 层级刻度（与 `mps_whoami` 的 `level` 同值，0 / 1 / 3…，用来取色和排序）；`depth` = 距本树根的代数（根是 0，子的子就是 2，**不是**层高，不要拿它当 level 用）；`level` = 画树用的列号（每棵树自 1 起，`level === 1` 用来找根）。三个字段别混。
+关系图的配色也按这个刻度走（3.1.0）：<span>0 橙 `#d97757`</span> / 1 紫 `#9B72CB` / 2 蓝 `#6a9bcc` / 3 绿 `#10A37F` / 4 及以后灰 `#b0aea5`；节点大小同理。以前按预设名配色，而那张表认的四个预设 3.0.0 已经不存在，所以全是灰。`/meru-graph/sessions` 的每一行同时给三个数，含义各不相同：`rank` = 层级刻度（与 `mps_memo` 头部的 `level` 同值，0 / 1 / 3…，用来取色和排序）；`depth` = 距本树根的代数（根是 0，子的子就是 2，**不是**层高，不要拿它当 level 用）；`level` = 画树用的列号（每棵树自 1 起，`level === 1` 用来找根）。三个字段别混。
 - **每棵树互不相干，且每行都恰好属于一棵树。** 没有 `createdBy` 的行（手开的会话、作者已经被宿主删掉的行、`mps_set_info` 里 `leader: null` 的行）就是它自己那棵树的根——不再有"树外"这个状态，`leader` 只有两种值：上级 sessionId 或空字符串（根）。
 - **可见性（2.9.0 起默认 `all`）：每个会话都能看见名册上的每一行。** 层级照算，但它只回答"谁坐在谁下面"，不再决定你能看见谁。**这不是疏忽，是决定**：窄规则下人们真正需要的会话常常是另一棵树上的兄弟，而那时没有任何办法把它们要出来。
 - **要回到窄规则就配 `listVisibility: 'hierarchy'`。** 那时可见性 = 自己的子树 ∪ 所有层高比自己小的行 ∪ 所有树的根：往上能看到整条链，往下只能看到自己的枝，同层的兄弟和别人的子树都看不到；读不到自己那一行则返回空表。**没有一个预设能看全部**——六官也只看自己的子树加头上那条链。
-- **`mps_whoami` 和 `mps_list` 用同一个函数算层高与可见范围。** `mps_list` 不发布 `level`（1.3.4 起），层高只在 `mps_whoami` 里读。
+- **`mps_memo` 和 `mps_list` 用同一个函数算层高与可见范围。** `mps_list` 不发布 `level`（1.3.4 起），层高只在 `mps_memo` 的头部里读。
 - **主脑判定不认预设名，只认清单。** 顺序是：① `mainbrain.json` 指针（插件 config 显式给了 `mainBrainId` 时以 config 为准）→ ② `mainBrainPresets`（config，默认 `wisteria`）里按顺序第一个花名册在岗的预设 → ③ 都没有就报错，`note` 里说清"既没有指针、清单里的预设也都不在岗"，并列出在岗候选。
 - **真实分布要照实看。** 复核时的花名册是 3 棵树、39 行，深度只有 0/1/2 三档。按 3.2.3 的规则：主脑读 0，它的直属读 1、孙 2；四个 `*-lead` 的树根读 1、它们的直属读 2；不含 lead 的那棵树是 3 / 4 / 5。改 `rootLevel` 只挪「其余一切」那一条，树形一条都不变。
 
@@ -467,7 +466,7 @@ if (!mem.bootSwept) { mem.bootSwept = true; void sweep(); }
 
 现在四条规矩：
 
-- **一行只问一次**（`:5075`）。原来对可见行又问了一遍，那第二遍整个删掉；`mps_whoami`、画树、任务视图都读同一份答案。
+- **一行只问一次**（`:5075`）。原来对可见行又问了一遍，那第二遍整个删掉；`mps_memo`、画树、任务视图都读同一份答案。
 - **并发有上限**（`LIST_QUESTION_CONCURRENCY = 4`）。`listSessions` 原来用裸 `Promise.all` 把整页同时打出去，现在和 `list()` 一样走 `mapLimit`。163 行实测：648 次 → **326 次**，峰值 162 → **4**。
 - **没有 attach 的会话不问**（`:1257`）。一轮只跑在 Agent 实例里，没有实例就不可能在跑；`#liveSession()` 早就把这个 store 当作「已 attach 的会话」清单，现在两处一致。冷会话因此完全不碰盘。
 - **问不到就说问不到**。答案三态：`true` / `false` / `null`（1.5 s 内宿主没答，或者答了错误）。`null` 不再回落成行快照里的 `running`——那正是「超时把旧快照当实时值」这个谎。行上多两个字段：`busyStale: true` 表示「这个 `busy:false` 不是事实」，`subs.unknown` 数出有多少下属是这种状态；输出里 `activityScope: "all"`（问的是全部行，不是当前页）与 `busyUnknown` 一起说清口径。
@@ -483,7 +482,7 @@ if (!mem.bootSwept) { mem.bootSwept = true; void sweep(); }
 0.5.0 治的是 `mps_list`。把同一套标准（一行只问一次、并发有上限、问不到就说问不到、不许长时间占住事件循环）套到全族之后，又收掉了五处：
 
 - **`mps_find` 不再占住事件循环**。原来整批账本在一个同步循环里 `readFileSync` + `zstdDecompressSync`（`lib/chief/message-index.js:186-235`），20 s 的总预算意味着最坏一次检索能把宿主主线程按住 20 s。现在读文件走 `fs.promises.readFile`（可带 `signal`），每本之间 `await` 一次 `setImmediate`，单本内部仍同步解压——最长阻塞从「20 秒」降到「单本解压时长」，中途被信号取消时 `stopReason: "aborted"`，不再读下一本。
-- **写工具不再问「在跑吗」**。`mps_whoami`、`mps_set_preset`、`mps_rename`、`mps_temp`、`mps_remove` 要的是一行名册，不是谁在跑；它们现在走 `listSessions({ skipBusy: true })`，行上的 `busy: false` 配 `busyStale: true` 表示「没人问过」，列表永不走这条。163 行实测：**326 次问询 → 1 次**（只剩那次列表本身）。`mps_whoami` 还去掉了二次 `resolveTarget`——先在同一份行里按 id 找，找不到才解析，于是 **326+1 → 1**。
+- **写工具不再问「在跑吗」**。`mps_memo`、`mps_set_preset`、`mps_set_info`、`mps_temp`、`mps_remove` 要的是一行名册，不是谁在跑；它们现在走 `listSessions({ skipBusy: true })`，行上的 `busy: false` 配 `busyStale: true` 表示「没人问过」，列表永不走这条。163 行实测：**326 次问询 → 1 次**（只剩那次列表本身）。`mps_memo`、`mps_set_info` 还去掉了二次 `resolveTarget`——先在同一份行里按 id 找，找不到才解析，于是 **326+1 → 1**。
 - **`mps_send` 不再为一行名册拉全表**。投递时目标行本来就在手里，`#rosterMeta` 直接用它；每条消息省一次列表，163 行口径 **2 次列表 → 1 次**。
 - **单目标工具报当场答案**。`mps_read` 的 `running`/`agentAvailable` 与 `mps_send` 非 dry-run 的回执改用 `#targetRunning` 的三态：拿到答案就报答案，拿不到就报行快照并附 `runningStale: true` / `targetRunningStale: true`。行上的 `running` 是名册快照，一轮结束后会被留旧——这正是「把快照当实时」的那个谎。
 

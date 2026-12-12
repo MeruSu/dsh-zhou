@@ -269,3 +269,115 @@ test('an unknown Session is reported with candidates, not guessed', async () => 
   assert.equal(value.ok, false);
   assert.ok(['E_SETINFO_UNKNOWN_SESSION', 'E_SETINFO_ARGS'].includes(value.code), value.code);
 });
+
+
+// ---------------------------------------------------------------------------
+// 3.27.0: `mps_rename` is deleted; renaming is the `name` field of this tool.
+// These three cases are the old rename contract, moved rather than dropped:
+// a live rename through the Host title service, a cold Session refused without
+// being woken, and a missing service answered instead of thrown.
+// ---------------------------------------------------------------------------
+
+/** A host whose `sessions` and `sessionTitle` services can be stubbed per test. */
+function makeTitleHost({ live = [], titles }) {
+  const state = { rows: [], archived: [] };
+  const row = (id, preset) => ({
+    sessionId: id,
+    title: id,
+    cwd: 'C:\\' + id,
+    projections: { values: { agentPreset: preset, title: id } },
+  });
+  state.rows = [row(CHIEF, 'chief'), row(DEV, 'dev')];
+  const regs = [];
+  const liveIds = new Set(live);
+  const ctx = {
+    tools: {
+      register(definition, options) {
+        regs.push({ name: definition.name, definition, when: options?.when });
+        return () => {};
+      },
+    },
+    sessionController: {
+      async list() { return { items: state.rows }; },
+      async resolveAgent(sessionId) {
+        return { agent: { id: sessionId, inbox: { nextTurn: [], nextStep: [] } } };
+      },
+    },
+    get(name) {
+      if (name === 'sessions') {
+        return { get: (id) => (liveIds.has(id) ? { id, session: { header: {} } } : undefined), list: () => [] };
+      }
+      if (name === 'workspaceRegistry') return { archivedSessionIds: state.archived };
+      if (name === 'sessionTitle') return titles;
+      return undefined;
+    },
+    on() {},
+    logger: { warn() {}, info() {} },
+  };
+  const core = createChiefCore({
+    ctx,
+    config: { persistState: false, mainBrainId: CHIEF },
+    logger: ctx.logger,
+    clock: () => 1_700_000_000_000,
+    persist: false,
+  });
+  core.attach(ctx);
+  for (const [id, name, preset, createdBy] of [
+    [CHIEF, 'chief', 'wisteria', ''],
+    [DEV, 'dev-a', 'prunus', CHIEF],
+  ]) {
+    core.roster.upsert({ sessionId: id, title: name, preset, state: 'active', createdBy, description: '' });
+  }
+  registerTools(ctx, core);
+  const tool = (name) => regs.find((entry) => entry.name === name)?.definition;
+  return { core, tool };
+}
+
+test('3.27.0: `name` renames a live Session through the title service and reads it back', async () => {
+  const seen = { title: 'dev-a' };
+  const { core, tool } = makeTitleHost({
+    live: [DEV],
+    titles: {
+      get: () => ({ title: seen.title }),
+      rename: async (_session, next) => {
+        seen.title = next;
+        return { title: next, eventSeq: 7, source: { kind: 'user' } };
+      },
+    },
+  });
+  const value = await tool('mps_set_info').execute(
+    { sessionId: DEV, name: '改名后的甲', dry_run: false },
+    execFor(CHIEF, 'wisteria'),
+  );
+  assert.equal(value.ok, true, value.note);
+  assert.equal(value.previousTitle, 's-dev', 'the receipt echoes the title it replaced');
+  assert.equal(value.title, '改名后的甲');
+  assert.ok(value.changed.includes('name'), value.changed.join(','));
+  assert.equal(seen.title, '改名后的甲', 'the rename went through the service, not the ledger');
+  assert.equal(value.changed.includes('name'), true);
+});
+
+test('3.27.0: a cold Session is refused by name, never woken', async () => {
+  const { core, tool } = makeTitleHost({
+    live: [],
+    titles: { get: () => ({ title: 'dev-a' }), rename: async () => { throw new Error('must not be called'); } },
+  });
+  const value = await tool('mps_set_info').execute(
+    { sessionId: DEV, name: '改名后的甲', dry_run: false },
+    execFor(CHIEF, 'wisteria'),
+  );
+  assert.equal(value.ok, false);
+  assert.equal(value.code, 'E_SETINFO_NOT_LIVE');
+  assert.equal(core.roster.entries.get(DEV).title, undefined, 'the roster never stores a title, so nothing was written');
+});
+
+test('3.27.0: a missing title service is a refusal, not a crash', async () => {
+  const { tool } = makeTitleHost({ live: [DEV], titles: undefined });
+  const value = await tool('mps_set_info').execute(
+    { sessionId: DEV, name: '改名后的甲', dry_run: false },
+    execFor(CHIEF, 'wisteria'),
+  );
+  assert.equal(value.ok, false);
+  assert.equal(value.code, 'E_SETINFO_REFUSED');
+  assert.match(value.note, /改名失败/u);
+});

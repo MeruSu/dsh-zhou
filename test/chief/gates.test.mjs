@@ -50,27 +50,26 @@ const visible = (regs, preset) => regs
   .map((entry) => entry.name)
   .sort();
 
-const EVERYONE = ['mps_handover', 'mps_info', 'mps_keep', 'mps_list', 'mps_mail', 'mps_memo', 'mps_now', 'mps_send', 'mps_speak', 'mps_temp', 'mps_wait', 'mps_whoami'];
+const EVERYONE = ['mps_handover', 'mps_info', 'mps_keep', 'mps_list', 'mps_mail', 'mps_memo', 'mps_now', 'mps_send', 'mps_speak', 'mps_temp', 'mps_wait'];
 const COORDINATION = [
   ...EVERYONE,
   'mps_find',
   'mps_new',
   'mps_read',
   'mps_remove',
-  'mps_rename',
   'mps_set_info',
   'mps_set_preset',
   'mps_task',
 ].sort();
 
-test('the six 六官 share the coordination surface: 20 tools, no expand', () => {
+test('the six 六官 share the coordination surface: 18 tools, no expand', () => {
   const regs = register();
   assert.deepEqual(visible(regs, 'wisteria'), COORDINATION);
   assert.deepEqual(visible(regs, 'prunus'), COORDINATION);
-  assert.equal(COORDINATION.length, 20);
+  assert.equal(COORDINATION.length, 18);
 });
 
-test('every worker preset sees exactly the twelve always-on tools', () => {
+test('every worker preset sees exactly the eleven always-on tools', () => {
   const regs = register();
   for (const preset of ['standard', 'cordis', 'temp', 'scholar', 'modeling', 'unknown']) {
     assert.deepEqual(visible(regs, preset), EVERYONE, `${preset} must see only ${EVERYONE.join(', ')}`);
@@ -107,7 +106,7 @@ test('mps_expand is the one branch-only tool', () => {
 
 test('every gated tool states its audience; handover, keep, temp, wait and speak are deliberately ungated', () => {
   const regs = register({ isBranchSession: () => false });
-  assert.equal(regs.length, 21);
+  assert.equal(regs.length, 19);
   for (const entry of regs) {
     if (entry.name === 'mps_handover' || entry.name === 'mps_keep' || entry.name === 'mps_temp' || entry.name === 'mps_wait' || entry.name === 'mps_speak') {
       // 1.7.0: handover is open to every preset. 3.1.0: so is keep — any Session

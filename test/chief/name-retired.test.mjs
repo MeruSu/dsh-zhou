@@ -145,19 +145,21 @@ test('a loaded 1.3.x roster keeps no identity in memory or on disk', async () =>
   assert.equal(saved.identityRetiredVersion, 1);
 });
 
-test('a rename reaches mps_list, mps_whoami and mps_send without any rosterTouch', async () => {
+test('a rename reaches mps_list, mps_memo and mps_send without any rosterTouch', async () => {
   const { core, rows, tool, delivered } = makeHost({ sessions: [row('dev-1', '开发甲'), row('dev-2', '开发乙')] });
   writeProjcache('dev-1', '开发甲');
   writeProjcache('dev-2', '开发乙');
   await core.rosterTouch({ sessionId: 'dev-1', invoked: true, addedBy: LEAD });
   await core.rosterTouch({ sessionId: 'dev-2', invoked: true, addedBy: LEAD });
 
-  const rename = tool('mps_rename');
-  assert.ok(rename, 'mps_rename must be registered');
+  // 3.27.0: `mps_rename` is gone; the same rename is the `name` field of mps_set_info.
+  const setInfo = tool('mps_set_info');
+  assert.ok(setInfo, 'mps_set_info must be registered');
   // The gate under test is the name, not visibility: 2.4.0 gives the chief no
   // see-everything tier, so the listing is read from the row's own Session.
   const exec = execFor(LEAD, 'chief');
-  await rename.execute({ sessionId: 'dev-1', newTitle: '改名后的甲' }, exec);
+  const renamed = await setInfo.execute({ sessionId: 'dev-1', name: '改名后的甲', dry_run: false }, execFor(LEAD, 'prunus'));
+  assert.equal(renamed.ok, true, renamed.note);
 
   // The Host writes the new title in both places it owns; the roster is untouched.
   rows[0].projections.values.title = '改名后的甲';
@@ -168,8 +170,8 @@ test('a rename reaches mps_list, mps_whoami and mps_send without any rosterTouch
   const nameOfDev1 = list.entries.find((entry) => entry.sessionId === 'dev-1').name;
   assert.equal(nameOfDev1, '改名后的甲', 'mps_list shows the new title');
 
-  const whoami = await tool('mps_whoami').execute({}, execFor('dev-1'));
-  assert.equal(whoami.name, '改名后的甲', 'mps_whoami shows the new title');
+  const memo = await tool('mps_memo').execute({}, execFor('dev-1'));
+  assert.match(memo.header, /name:\s+改名后的甲/u, 'the mps_memo header shows the new title');
 
   const sent = await tool('mps_send').execute({ to: '改名后的甲', message: '在吗' }, exec);
   assert.equal(sent.delivered, true);

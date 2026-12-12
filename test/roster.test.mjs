@@ -185,11 +185,14 @@ test('send / task / rename each upsert the target automatically', async () => {
   await tool('mps_task').execute({ action: 'create', title: '问一句', assignee: 'dev-3' }, exec);
   assert.equal(core.roster.get('dev-3').sessionId, 'dev-3');
 
-  const rename = tool('mps_rename');
+  // 3.27.0: the rename lives on mps_set_info now (mps_rename is deleted).
   h.live.set('dev-1', { id: 'dev-1' });
   seen.title = '开发甲';
-  const renamed = await rename.execute({ sessionId: 'dev-1', newTitle: '改名后的甲' }, exec);
-  assert.equal(renamed.ok, true);
+  const renamed = await tool('mps_set_info').execute(
+    { sessionId: 'dev-1', name: '改名后的甲', dry_run: false },
+    { agent: { id: LEAD, session: { header: { agentPreset: 'wisteria' } } } },
+  );
+  assert.equal(renamed.ok, true, renamed.note);
   writeProjcache('dev-1', '改名后的甲');
   assert.equal('title' in core.roster.get('dev-1'), false, 'the roster never stores the title');
   assert.equal(core.rosterList().entries.find((entry) => entry.sessionId === 'dev-1').name, '改名后的甲');
