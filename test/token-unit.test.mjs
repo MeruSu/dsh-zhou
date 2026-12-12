@@ -6,12 +6,14 @@ import { fileURLToPath } from 'node:url';
 
 /**
  * Token magnitudes are decimal (10^9 = billion, "B"), not byte magnitudes ("G").
- * `fmtToken` (the heatmap tooltip / aria-label) and `shortTokens` (the session header)
- * both print token counts only — every call site appends ' token' — so a 'G' branch
- * in either one is a typo, and 10^9 must never be paired with 'G'.
+ * `fmtToken` (the heatmap tooltip / aria-label) prints token counts only, so a 'G'
+ * branch is a typo and 10^9 must never be paired with 'G'.
  *
- * The assertions slice each function body first: this file also carries byte-sized
- * numbers (font metrics, canvas sizes), and a whole-file grep for 'G' would hit them.
+ * The session-header formatter (`shortTokens`) is gone: the header now shows the
+ * position name instead of a token number, so there is no second copy to keep in
+ * step. The assertions slice the function body first: this file also carries
+ * byte-sized numbers (font metrics, canvas sizes), and a whole-file grep for 'G'
+ * would hit them.
  */
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
@@ -40,19 +42,16 @@ test('fmtToken prints 10^9 tokens as B, never as G', () => {
   assert.equal(body.includes("'G'"), false, 'fmtToken shows tokens: 10^9 is billion (B), not bytes (G)');
 });
 
-test('shortTokens prints 10^9 tokens as B, never as G', () => {
-  const body = bodyOf(client, 'shortTokens');
-  assert.match(body, /if \(n >= 1e9\) return [^\n]*\+ 'B'/, 'the 1e9 branch must append B');
-  assert.equal(body.includes("'G'"), false, 'shortTokens shows tokens: 10^9 is billion (B), not bytes (G)');
+test('the token formatter thresholds at 1e9 and does not drift to 1e10', () => {
+  const body = bodyOf(client, 'fmtToken');
+  assert.match(body, />= 1e9\)/, 'fmtToken must branch at 1e9');
+  assert.match(body, /\/ 1e9\)/, 'fmtToken must divide by 1e9');
+  assert.equal(body.includes('1e10'), false, 'fmtToken must not use 1e10');
+  // The lower rungs are the accepted ladder and must survive the fix.
+  assert.match(body, />= 1e6\) return [^\n]*\+ 'M'/, 'fmtToken keeps the M rung');
 });
 
-test('both token formatters threshold at 1e9, and neither drifts to 1e10', () => {
-  for (const name of ['fmtToken', 'shortTokens']) {
-    const body = bodyOf(client, name);
-    assert.match(body, />= 1e9\)/, `${name} must branch at 1e9`);
-    assert.match(body, /\/ 1e9\)/, `${name} must divide by 1e9`);
-    assert.equal(body.includes('1e10'), false, `${name} must not use 1e10`);
-    // The lower rungs are the accepted ladder and must survive the fix.
-    assert.match(body, />= 1e6\) return [^\n]*\+ 'M'/, `${name} keeps the M rung`);
-  }
+test('the session header no longer formats a token number', () => {
+  assert.equal(client.includes('shortTokens'), false, 'shortTokens was the header formatter and is gone');
+  assert.equal(client.includes('SessionUsageEntry'), false, 'the header entry is gone');
 });

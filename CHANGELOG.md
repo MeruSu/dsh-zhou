@@ -1,3 +1,33 @@
+## 3.31.2 — 2026-12-12
+
+### 删：会话页头那颗预设切换胶囊（那是宿主的，我们多了一颗）
+
+宿主的「Prunus 开发」本来就在会话标题那一排；3.23.0 我们又往 `conversation.session.header.utilities` 塞了一颗自己的换预设胶囊，结果同一件事有两个入口，其中一个还不归我们管。
+
+- 整块删除：`presetSwitch` 那套纯函数（选项名、列表备注、结果文案、props 取 sessionId）、`PresetSwitch` 组件、`meru-preset-switch-style` 样式表、`installPresetStyles`/`dropPresetStyles` 及其在开关里的调用，以及 `conversation.session.header.utilities` 上的座位注册。
+- 该座位现在空着，宿主自己的胶囊露出来；不遮挡、不留空注册、不留半残组件。
+- `test/chief/preset-client.test.mjs` 一并删除；`test/chief/position-client.test.mjs` 加一条守卫：源码里不得再出现 `presetSwitch`/`PresetSwitch`/该样式名/该座位名。
+
+### 删：会话页头的 token 数字
+
+`1.07B token` 那个 span（`SessionUsageEntry` + `shortTokens`）整段删除，连同 `.mu-inline` 样式规则与 `dsh-meru-usage-session-usage` 座位注册。用户明确说这个数字先不显示，也没说要挪去哪。
+
+`test/token-unit.test.mjs` 去掉两条 `shortTokens` 断言，补一条「页头不再格式化 token」；`fmtToken`（热力图 tooltip / aria-label 用的那个）照旧有覆盖。
+
+### 加：同一座位换成职位胶囊
+
+- 座位：`conversation.session.header.actions`，就是原 token 数字那一格。
+- 文案：**只写职位名**；没绑定就整颗不渲染——不占位、不灰字、不报错。
+- 表单：每项两行（职位名 + 描述），当前项打勾，首行固定「不分配（用预设默认）」用于解绑。
+- 选中已绑在别的会话上的职位不静默抢：面板先问「这个职位现在归 X 会话用，改到这个会话吗？」，确认后才写。
+- 选中当前已绑的那个职位不发请求（`positionWriteNeeded`），只提示一句。
+- 结果提示：「已改绑到「X」，下次打开这个会话后生效」；抢绑再加一句「另一个会话已自动解绑」；解绑提示「已改为不分配」。
+- 数据只走 dsh-position 的两条路由（`GET /dsh-position/positions`、`POST /dsh-position/bind`），本包不推断、不缓存、不另写 bindings。
+- 接口读不到（网络失败、非 JSON、`ok !== true`）→ 整颗不渲染。
+- 测试 17 条：页头职位名 / 未绑定不渲染 / 表单两行与首行「不分配」/ 勾选归属 / 抢绑确认 / 成功·解绑·拒绝三种文案 / 同职位不重复写 / 接口失败不渲染 / 只调 dsh-position 两条路由 / 座位在 header.actions / 预设胶囊已删 / props 取 sessionId。
+
+全量：139 文件 / 1032 条全绿。
+
 ## 3.31.1 — 2026-12-12
 ### 加：`mps_speak` 说完话，把说话的那个会话抢到前台
 

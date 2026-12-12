@@ -1193,7 +1193,6 @@ window.__ModuleLoader__.load({
 
     const CSS = [
       '.mu-entry{display:inline-flex;align-items:center}',
-      '.mu-inline{display:inline-flex;align-items:center;font:inherit;font-size:12px;line-height:20px;color:var(--dsw-alias-label-secondary,#666);padding:0 6px;white-space:nowrap;font-variant-numeric:tabular-nums}',
       '.mu-trigger{font:inherit;color:var(--dsh-text-secondary,#666);background:transparent;border:1px solid transparent;border-radius:6px;padding:2px 8px;cursor:pointer;line-height:1.6}',
       '.mu-trigger:hover{background:var(--dsh-surface-hover,rgba(127,127,127,.12));color:var(--dsh-text-primary,#222)}',
       '.mu-trigger[aria-expanded="true"]{background:var(--dsh-surface-active,rgba(127,127,127,.18));color:var(--dsh-text-primary,#222)}',
@@ -1333,41 +1332,356 @@ window.__ModuleLoader__.load({
       return state
     }
 
-    /* 会话页头不放按钮：只摊一个短数字，明细没有多少信息，不值得为它开弹层。 */
-    const shortTokens = (value) => {
-      const n = Number(value)
-      if (!Number.isFinite(n) || n <= 0) return '0'
-      const trim = (text) => text.replace(/\.0+$/u, '').replace(/(\.\d)0$/u, '$1')
-      if (n >= 1e9) return trim((n / 1e9).toFixed(2)) + 'B'
-      if (n >= 1e6) return trim((n / 1e6).toFixed(2)) + 'M'
-      if (n >= 1e4) return Math.round(n / 1e3) + 'K'
-      return String(Math.round(n))
+    /* ───────────────── 职位胶囊（conversation.session.header.actions） ─────────────────
+       会话页头原来那枚 `1.07B token` 换成了这一颗：显示当前会话绑定的**职位名**
+       （没绑定就整颗不渲染），点开换一个。数据只来自 dsh-position 的两条路由
+       （`/dsh-position/positions`、`/dsh-position/bind`），这里不推断、不缓存绑定，
+       也不另写一份 bindings。接口读不到就整颗不渲染——沉默比报错好。 */
+
+    /* 会话标题座位给的 props 各版本不一样：先认 sessionId，再认 session.id，最后裸 id。 */
+    const positionSessionIdFromProps = (props) => {
+      if (!props || typeof props !== 'object') return ''
+      const pick = (value) => (typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '')
+      const direct = pick(props.sessionId)
+      if (direct !== '') return direct
+      const session = props.session
+      if (session && typeof session === 'object') {
+        const nested = pick(session.id) || pick(session.sessionId)
+        if (nested !== '') return nested
+      }
+      return pick(props.id)
     }
 
-    /* 会话页头只摊一个短数字：不挂悬浮说明（用户要求移到数字上不要弹任何信息）。 */
-    const SessionUsageEntry = (props) => {
-      const [usage, setUsage] = React.useState(null)
-      React.useEffect(() => {
-        let alive = true
-        const load = () => {
-          props.ui.call('getSessionUsage', [{ sessionId: props.sessionId || '' }])
-            .then((value) => {
-              if (!alive) return
-              const next = props.ui.normalizeUsage(value, props.sessionId)
-              setUsage({ total: next.total })
-            })
-            .catch(() => { if (alive) setUsage(null) })
-        }
-        load()
-        const timer = typeof window === 'undefined' ? null : window.setInterval(load, 15000)
-        return () => {
-          alive = false
-          if (timer !== null) window.clearInterval(timer)
-        }
-      }, [props.sessionId])
-      if (!usage || !usage.total) return null
-      return h('span', { className: 'mu-inline' }, shortTokens(usage.total) + ' token')
+    const positionText = (value) => (value === undefined || value === null ? '' : String(value))
+
+    /* 胶囊上写什么：只写职位名。没绑定返回空串——组件据此整颗不渲染。 */
+    const positionChipLabel = (current) => positionText(current && current.label).trim()
+
+    /* 表单每项两行：上面职位名，下面描述；没描述就只留名字。 */
+    const positionOptionLabel = (item) => {
+      if (!item || typeof item !== 'object') return ''
+      const label = positionText(item.label).trim()
+      return label !== '' ? label : positionText(item.id).trim()
     }
+    const positionOptionHint = (item) => (item && typeof item === 'object' ? positionText(item.description).trim() : '')
+
+    /* 选中已绑在别的会话上的职位：先说清是谁的，再问要不要抢。 */
+    const positionConfirmText = (item) => {
+      const owner = positionText(item && item.boundTo).trim()
+      const short = owner.length > 12 ? owner.slice(0, 12) + '…' : owner
+      const label = positionOptionLabel(item)
+      return '这个职位现在归 ' + (short !== '' ? short : '另一个') + ' 会话用，改到这个会话吗？'
+        + (label !== '' ? '（' + label + '）' : '')
+    }
+
+    /* 一次 bind 的结果 -> 一句轻提示。不承诺立即生效：绑定写的是文件，下次打开才重新装配。 */
+    const positionResultText = (result, item) => {
+      const out = result && typeof result === 'object' ? result : {}
+      const code = positionText(out.code)
+      if (out.ok !== true) {
+        if (code === 'E_POSITION_UNKNOWN') return { kind: 'error', text: '这个职位已经不存在了，刷新一下再看。' }
+        return { kind: 'error', text: '改绑失败：' + (code === '' ? '未知错误' : code) }
+      }
+      const name = positionOptionLabel(item)
+      const stolen = positionText(out.rebound).trim()
+      const unassigned = !item || item.id === null || item.id === undefined
+      const base = unassigned ? '已改为不分配，下次打开这个会话后生效。' : '已改绑到「' + name + '」，下次打开这个会话后生效。'
+      return { kind: 'ok', text: stolen === '' ? base : base + '另一个会话已自动解绑。' }
+    }
+
+    /* 第一行固定是「不分配」，值为 null 的 positionId 就是解绑。 */
+    const POSITION_UNASSIGNED = Object.freeze({ id: null, label: '不分配（用预设默认）' })
+
+    /* 表单一共几行、每行两行字、哪一行打勾。第一行永远是「不分配」，
+       所以「当前没绑定」时它自己是打勾的那一行。 */
+    const positionFormRows = (board) => {
+      const current = board && board.current && typeof board.current === 'object' ? board.current : null
+      const positions = board && Array.isArray(board.positions) ? board.positions : []
+      return [POSITION_UNASSIGNED].concat(positions).map((item) => {
+        const unassigned = item.id === null || item.id === undefined
+        return {
+          id: unassigned ? null : positionText(item.id),
+          label: positionOptionLabel(item),
+          hint: positionOptionHint(item),
+          boundTo: positionText(item.boundTo).trim(),
+          checked: unassigned ? current === null : (current !== null && current.id === item.id),
+          item,
+        }
+      })
+    }
+
+    /* 选中的就是当前那一个：不发请求，也不写盘——一次点击不该产生一次空写。 */
+    const positionWriteNeeded = (current, positionId) => {
+      const id = positionId === undefined ? null : positionId
+      const bound = current && typeof current === 'object' && typeof current.id === 'string' ? current.id : null
+      return id === null ? bound !== null : bound !== id
+    }
+
+    const POSITION_STYLE_ID = 'meru-position-switch-style'
+    const POSITION_CSS = [
+      '.mpsw{display:inline-flex;align-items:center;flex:0 0 auto}',
+      '.mpsw-btn{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 7px;margin:0;border:0;border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary,var(--dsh-text-primary,#222));font:inherit;line-height:1;cursor:pointer;transition:background-color .12s ease,color .12s ease}',
+      '.mpsw-btn:hover,.mpsw-btn[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12))}',
+      '.mpsw-btn:focus-visible{outline:1px solid var(--dsw-alias-label-tertiary,rgba(127,127,127,.5));outline-offset:1px}',
+      '.mpsw-btn:disabled{cursor:not-allowed;opacity:.55;background:transparent}',
+      '.mpsw-icon{display:inline-flex;align-items:center;justify-content:center}',
+      '.mpsw-icon svg{display:block;width:16px;height:16px;flex:0 0 auto}',
+      '.mpsw-label{max-width:128px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}',
+      '.mpsw-panel{position:fixed;z-index:90;min-width:236px;max-width:320px;display:flex;flex-direction:column;gap:1px;padding:5px;border-radius:10px;border:1px solid var(--dsw-alias-border-secondary,var(--dsh-border,rgba(127,127,127,.3)));background:var(--dsw-alias-bg-elevated,var(--dsh-surface,Canvas));color:CanvasText;box-shadow:0 12px 30px rgba(15,23,42,.20);font:12px/1.5 "Segoe UI","Microsoft YaHei",ui-sans-serif,sans-serif}',
+      '.mpsw-opt{display:flex;align-items:flex-start;gap:8px;width:100%;padding:6px 8px;border:0;border-radius:7px;background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer}',
+      '.mpsw-opt:hover,.mpsw-opt:focus-visible{background:rgba(127,127,127,.12);outline:0}',
+      '.mpsw-opt-body{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;gap:1px}',
+      '.mpsw-opt-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.mpsw-opt-hint{color:var(--dsw-alias-label-tertiary,var(--dsh-text-secondary,#8a8f98));font-size:11px;line-height:1.4;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}',
+      '.mpsw-check{flex:0 0 auto;width:14px;text-align:center;color:var(--dsw-alias-label-accent,var(--dsh-accent,#3b82f6));opacity:0}',
+      '.mpsw-opt[aria-checked="true"] .mpsw-check{opacity:1}',
+      '.mpsw-confirm{display:flex;flex-direction:column;gap:8px;padding:7px 8px 8px;font-size:12px;line-height:1.55}',
+      '.mpsw-confirm-actions{display:flex;gap:6px;justify-content:flex-end}',
+      '.mpsw-mini{padding:3px 10px;border-radius:7px;border:1px solid var(--dsw-alias-border-secondary,rgba(127,127,127,.3));background:transparent;font:inherit;color:inherit;cursor:pointer}',
+      '.mpsw-mini.is-primary{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.14));border-color:transparent}',
+      '.mpsw-note{padding:7px 8px;color:var(--dsw-alias-label-tertiary,var(--dsh-text-secondary,#8a8f98));font-size:11.5px;line-height:1.5}',
+      '.mpsw-foot{margin-top:3px;padding:4px 8px 2px;border-top:1px solid var(--dsw-alias-border-secondary,rgba(127,127,127,.22));color:var(--dsw-alias-label-tertiary,var(--dsh-text-secondary,#8a8f98));font-size:11px;line-height:1.45}',
+      '.mpsw-toast{position:fixed;z-index:95;max-width:320px;padding:6px 9px;border-radius:8px;border:1px solid var(--dsw-alias-border-secondary,var(--dsh-border,rgba(127,127,127,.3)));background:var(--dsw-alias-bg-elevated,var(--dsh-surface,Canvas));color:CanvasText;box-shadow:0 10px 24px rgba(15,23,42,.18);font:12px/1.5 "Segoe UI","Microsoft YaHei",ui-sans-serif,sans-serif}',
+      '.mpsw-toast.is-ok{color:#2f8f63}',
+      '.mpsw-toast.is-warn{color:#A98B57}',
+      '.mpsw-toast.is-error{color:#C4574F}',
+    ].join('\n')
+
+    let positionStyleDisposer
+    const installPositionStyles = () => {
+      if (positionStyleDisposer) return
+      let el = document.getElementById(POSITION_STYLE_ID)
+      if (!el) {
+        el = document.createElement('style')
+        el.id = POSITION_STYLE_ID
+        el.textContent = POSITION_CSS
+        document.head.append(el)
+      }
+      positionStyleDisposer = () => { const node = document.getElementById(POSITION_STYLE_ID); if (node) node.remove() }
+    }
+    const dropPositionStyles = () => {
+      if (!positionStyleDisposer) return
+      try { positionStyleDisposer() } catch (error) {}
+      positionStyleDisposer = undefined
+    }
+
+    /* 面板和提示如果留在胶囊内部，会被页头的 `overflow: hidden` 切掉；挂到 body 上，
+       定位交给 `position: fixed`，这样下拉框可以盖过对话区。 */
+    const positionPortal = (() => {
+      try {
+        const reactDom = require('react-dom')
+        return reactDom && typeof reactDom.createPortal === 'function' ? reactDom.createPortal : null
+      } catch (error) {
+        return null
+      }
+    })()
+
+    /* 16 格网格上的一对互换弧线，左右各一个箭头；颜色随 currentColor。 */
+    const PositionSwapIcon = () => h('svg', {
+      viewBox: '0 0 16 16', width: 16, height: 16,
+      fill: 'none', stroke: 'currentColor',
+      strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round',
+      'aria-hidden': 'true',
+    },
+      h('path', { key: 'a', d: 'M2.9 6.4 A5.2 5.2 0 0 1 12.3 5.2' }),
+      h('path', { key: 'b', d: 'M10.2 3.3 L12.5 5.3 L10.3 7.5' }),
+      h('path', { key: 'c', d: 'M13.1 9.6 A5.2 5.2 0 0 1 3.7 10.8' }),
+      h('path', { key: 'd', d: 'M5.8 8.5 L3.5 10.7 L5.7 12.9' }))
+
+    const PositionSwitch = (props) => {
+      const sessionId = positionSessionIdFromProps(props)
+      const [open, setOpen] = React.useState(false)
+      const [pending, setPending] = React.useState(false)
+      const [board, setBoard] = React.useState(null)
+      const [dead, setDead] = React.useState(false)
+      const [anchor, setAnchor] = React.useState(null)
+      const [toast, setToast] = React.useState(null)
+      const [confirming, setConfirming] = React.useState(null)
+      const rootRef = React.useRef(null)
+      const panelRef = React.useRef(null)
+
+      /* 每个会话读一次：有哪些职位、谁占着、我是哪个。读失败不是用户该看的错误，
+         只是这一颗胶囊不存在。 */
+      const load = () => {
+        if (sessionId === '') return
+        fetch('/dsh-position/positions?sessionId=' + encodeURIComponent(sessionId), { cache: 'no-store' })
+          .then((response) => response.json())
+          .then((payload) => {
+            if (!payload || payload.ok !== true) { setDead(true); return }
+            setBoard({
+              positions: Array.isArray(payload.positions) ? payload.positions : [],
+              current: payload.current && typeof payload.current === 'object' ? payload.current : null,
+            })
+          })
+          .catch(() => setDead(true))
+      }
+
+      /* 面板属于一个会话：切走就关掉、丢掉上一次的答案、给新会话重读。 */
+      React.useEffect(() => {
+        setOpen(false)
+        setToast(null)
+        setBoard(null)
+        setDead(false)
+        setConfirming(null)
+        load()
+      }, [sessionId])
+
+      /* 两道门关面板：点外面（胶囊或面板之外）与 Escape。少一道就会关不掉。 */
+      React.useEffect(() => {
+        if (!open) return undefined
+        const onPointerDown = (event) => {
+          const root = rootRef.current
+          const pop = panelRef.current
+          const target = event && event.target
+          if (root && target && root.contains(target)) return
+          if (pop && target && pop.contains(target)) return
+          setOpen(false)
+          setConfirming(null)
+        }
+        const onKeyDown = (event) => { if (event && event.key === 'Escape') { setOpen(false); setConfirming(null) } }
+        document.addEventListener('pointerdown', onPointerDown, true)
+        document.addEventListener('keydown', onKeyDown)
+        return () => {
+          document.removeEventListener('pointerdown', onPointerDown, true)
+          document.removeEventListener('keydown', onKeyDown)
+        }
+      }, [open])
+
+      React.useEffect(() => {
+        if (!toast) return undefined
+        const timer = setTimeout(() => setToast(null), 4200)
+        return () => clearTimeout(timer)
+      }, [toast])
+
+      if (sessionId === '' || dead || board === null || board.current === null) return null
+
+      const showToast = (kind, text, title) => setToast({ kind, text, title: title || '' })
+
+      const place = () => {
+        const rect = rootRef.current ? rootRef.current.getBoundingClientRect() : null
+        const width = 260
+        const height = 280
+        const vw = (typeof window !== 'undefined' && window.innerWidth) || 1024
+        const vh = (typeof window !== 'undefined' && window.innerHeight) || 768
+        if (!rect) return { left: 12, top: 12 }
+        return {
+          left: Math.max(8, Math.min(rect.left, vw - width - 12)),
+          top: rect.bottom + 6 + height > vh ? Math.max(8, rect.top - height - 6) : rect.bottom + 6,
+        }
+      }
+
+      /* 写。`positionId: null` 是解绑，也就是第一行「不分配」。 */
+      const apply = (item) => {
+        const positionId = item && item.id !== undefined ? item.id : null
+        setOpen(false)
+        setConfirming(null)
+        if (!positionWriteNeeded(board.current, positionId)) {
+          showToast('info', positionId === null ? '这个会话本来就没有绑定职位。' : '这个会话已经绑在「' + positionOptionLabel(item) + '」上了。')
+          return
+        }
+        setPending(true)
+        fetch('/dsh-position/bind', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ sessionId, positionId }),
+        })
+          .then((response) => response.json())
+          .then((payload) => {
+            const verdict = positionResultText(payload, item)
+            showToast(verdict.kind, verdict.text, payload && payload.message)
+            if (payload && payload.ok === true) load()
+          })
+          .catch(() => showToast('error', '改绑失败：网络'))
+          .finally(() => setPending(false))
+      }
+
+      /* 选别人正在用的职位不静默抢：面板先变成一个问题。 */
+      const choose = (item) => {
+        if (pending) return
+        const owner = positionText(item && item.boundTo).trim()
+        if (owner !== '' && owner !== sessionId) { setConfirming(item); return }
+        apply(item)
+      }
+
+      const optionOf = (row, index) => {
+        const option = h('button', {
+          key: row.id === null ? 'position-unassigned' : (row.id !== '' ? row.id : 'position-' + index),
+          type: 'button', role: 'menuitemradio', className: 'mpsw-opt',
+          'aria-checked': row.checked ? 'true' : 'false',
+          title: row.id === null ? '' : row.id,
+          onClick: () => choose(row.item),
+        },
+          h('span', { className: 'mpsw-opt-body' },
+            h('span', { className: 'mpsw-opt-name' }, row.label),
+            row.hint !== '' ? h('span', { className: 'mpsw-opt-hint' }, row.hint) : null),
+          h('span', { className: 'mpsw-check', 'aria-hidden': 'true' }, row.checked ? '✓' : ''))
+        return option
+      }
+
+      const rows = positionFormRows(board).map(optionOf)
+
+      const confirmBody = confirming ? h('div', { className: 'mpsw-confirm' },
+        h('div', null, positionConfirmText(confirming)),
+        h('div', { className: 'mpsw-confirm-actions' },
+          h('button', { type: 'button', className: 'mpsw-mini', onClick: () => setConfirming(null) }, '取消'),
+          h('button', { type: 'button', className: 'mpsw-mini is-primary', onClick: () => apply(confirming) }, '改到这个会话'))) : null
+
+      const panelBody = open ? h('div', {
+        className: 'mpsw-panel', role: 'menu', 'aria-label': '切换职位', ref: panelRef,
+        style: anchor ? { left: anchor.left + 'px', top: anchor.top + 'px' } : undefined,
+      },
+        confirmBody || (rows.length > 0 ? rows : h('div', { className: 'mpsw-note' }, '没有可选的职位')),
+        h('div', { className: 'mpsw-foot' }, '换完要重新打开这个会话才生效')) : null
+
+      const panel = panelBody && positionPortal && typeof document !== 'undefined' && document.body
+        ? positionPortal(panelBody, document.body)
+        : panelBody
+
+      const toastBody = toast ? h('div', {
+        className: 'mpsw-toast is-' + (toast.kind || 'info'),
+        role: 'status', 'aria-live': 'polite', title: toast.title || undefined,
+        style: anchor
+          ? { left: anchor.left + 'px', top: Math.max(8, Math.min(anchor.top, ((typeof window !== 'undefined' && window.innerHeight) || 768) - 8)) + 'px' }
+          : undefined,
+      }, toast.text) : null
+
+      const toastNode = toastBody && positionPortal && typeof document !== 'undefined' && document.body
+        ? positionPortal(toastBody, document.body)
+        : toastBody
+
+      return h('span', { className: 'mpsw', ref: rootRef },
+        h('button', {
+          type: 'button', className: 'mpsw-btn',
+          title: '切换职位：' + positionChipLabel(board.current),
+          'aria-label': '切换职位', 'aria-haspopup': 'menu',
+          'aria-expanded': open ? 'true' : 'false',
+          disabled: pending, 'aria-busy': pending ? 'true' : 'false',
+          onClick: () => {
+            if (pending) return
+            if (open) { setOpen(false); setConfirming(null); return }
+            setAnchor(place())
+            setOpen(true)
+          },
+        },
+          h('span', { className: 'mpsw-icon' }, h(PositionSwapIcon, null)),
+          h('span', { className: 'mpsw-label' }, positionChipLabel(board.current))),
+        panel,
+        toastNode)
+    }
+
+    /* 纯函数留一份在模块出口上，测试用 vm 载入真 client.js 就能打到发布出去的那份代码。 */
+    module.exports.positionSwitch = Object.freeze({
+      positionChipLabel,
+      positionOptionLabel,
+      positionOptionHint,
+      positionConfirmText,
+      positionResultText,
+      positionSessionIdFromProps,
+      positionFormRows,
+      positionWriteNeeded,
+      POSITION_UNASSIGNED,
+    })
+
     /* 只在新建会话页(hero)出现：挂在 conversation.hero.frame 这个 HOC 上，
        hero 为 false(任何已有会话)时原样返回 children。
        位置：插进 composer 栈、标题下面——标题 / 热力图 / 输入框 连成一体，随滚动区整体上下居中。 */
@@ -1438,6 +1752,7 @@ window.__ModuleLoader__.load({
         return
       }
       ensureStyle()
+      installPositionStyles()
       const ui = createApi(ctx)
       const disposers = []
       const withUi = (Component) => function BoundEntry(props) {
@@ -1456,7 +1771,7 @@ window.__ModuleLoader__.load({
           console.warn('[dsh-meru-usage] 槽位注册失败: ' + key, error)
         }
       }
-      place('conversation.session.header.actions', 'dsh-meru-usage-session-usage', 10, withUi(SessionUsageEntry))
+      place('conversation.session.header.actions', 'dsh-zhou-position-switch', 10, PositionSwitch)
       place('conversation.hero.frame', 'dsh-meru-usage-hero-heatmap', 10, withUi(HeroFrame))
       /* ---------- 今日 token：把侧栏用户名那一行显示成「名字（xx token）」 ---------- */
       const diagToday = (stage, extra) => {
@@ -1596,7 +1911,7 @@ window.__ModuleLoader__.load({
         }, 'dsh-meru-usage: today')
       } catch (error) {}
       try {
-        ctx.effect(() => () => { for (const dispose of disposers) dispose() }, 'dsh-meru-usage: slots')
+        ctx.effect(() => () => { for (const dispose of disposers) dispose(); dropPositionStyles() }, 'dsh-meru-usage: slots')
       } catch (error) {
         console.warn('[dsh-meru-usage] 注册清理钩子失败', error)
       }
@@ -1896,6 +2211,11 @@ window.__ModuleLoader__.load({
       },
     }
 
+    /* 页头那颗职位胶囊的纯函数写在 usage 那半边（座位在它那里），这里把它们
+       转存到本模块的出口，测试用 vm 载入真 client.js 就能打到发出去的那份代码。 */
+    const __usageExports = (() => { try { return __usageShell(__usageRequire) } catch (error) { return {} } })()
+    module.exports.positionSwitch = __usageExports.positionSwitch
+
     function __usageRequire(id) { return require(id) }
     __usageRequire.async = (spec) => {
       const name = String(spec).replace(/^\.\/client\./u, '').replace(/\.js$/u, '')
@@ -2162,71 +2482,6 @@ function speechCacheKey(messageId, voice, model) {
 
     module.exports.taskBoardFilter = taskBoardFilter
     module.exports.TASK_BOARD_WINDOWS = TASK_BOARD_WINDOWS
-
-    /* ───────────────────────── 预设切换（3.23.0） ─────────────────────────
-       会话标题那一排的图标胶囊：点开是预设列表，选一项就是替用户发一次
-       `mps_set_preset`。四条判定留在模块作用域，测试用 vm 加载真 client.js
-       就能跑到发布出去的那份代码，不必在 test 里抄一份副本。 */
-    const presetText = (value) => (value === undefined || value === null ? '' : String(value))
-
-    /* label 为空（null、''、纯空白）时退回 id，两者都空才给空串。 */
-    function presetOptionLabel(item) {
-      if (!item || typeof item !== 'object') return ''
-      const label = presetText(item.label).trim()
-      if (label !== '') return label
-      return presetText(item.id).trim()
-    }
-
-    /* 注册表读不到时 Host 交回内置候选，界面上要说清楚这一行不是真名单。 */
-    function presetListNote(payload) {
-      return payload && payload.source === 'fallback' ? '列表来自内置候选，未能读取注册表' : ''
-    }
-
-    /* 一次 POST 的结果 -> 一句轻提示。四类：无变化 / 已写入 / 仍在跑 / 其它失败。
-       失败文案只给 code；message 与 note 由调用方放进 title。 */
-    function presetResultText(result) {
-      const out = result && typeof result === 'object' ? result : {}
-      const code = presetText(out.code)
-      if (out.ok === false || (out.ok !== true && code !== '')) {
-        if (code === 'E_PRESET_STILL_RUNNING') return { kind: 'warn', text: '这一轮还在跑，稍后再点。' }
-        return { kind: 'error', text: '切换失败：' + (code === '' ? '未知错误' : code) }
-      }
-      if (out.noChange === true) return { kind: 'info', text: '已经是这个预设' }
-      if (out.wrote === true) {
-        const from = presetText(out.from) || presetText(out.fromPreset) || '当前'
-        const to = presetText(out.to) || presetText(out.preset) || '新预设'
-        return { kind: 'ok', text: '已记录：' + from + ' → ' + to + '。下次打开这个会话后生效。' }
-      }
-      return { kind: 'info', text: '已提交，下次打开这个会话后生效。' }
-    }
-
-    /* 会话标题座位给的 props 各版本不一样：先认 sessionId，再认 session.id，
-       最后认裸 id。拿不到就是 ''，组件据此不渲染。 */
-    function presetSessionIdFromProps(props) {
-      if (!props || typeof props !== 'object') return ''
-      const pick = (value) => (
-        typeof value === 'string' ? value
-          : typeof value === 'number' ? String(value)
-            : ''
-      )
-      const direct = pick(props.sessionId)
-      if (direct !== '') return direct
-      const session = props.session
-      if (session && typeof session === 'object') {
-        const nested = pick(session.id)
-        if (nested !== '') return nested
-        const nestedAlt = pick(session.sessionId)
-        if (nestedAlt !== '') return nestedAlt
-      }
-      return pick(props.id)
-    }
-
-    module.exports.presetSwitch = Object.freeze({
-      presetOptionLabel,
-      presetListNote,
-      presetResultText,
-      presetSessionIdFromProps,
-    })
 
   /* 3.31.1 — follow the Session that just spoke.
      `mps_speak` writes <DSH_HOME>/dsh-meru/focus.json on the Host; this is the
@@ -3135,237 +3390,6 @@ function speechCacheKey(messageId, voice, model) {
       }
 
 
-      /* ---------- 预设切换胶囊（conversation.session.header.utilities, 3.23.0） ----------
-         只替用户按一次 mps_set_preset：写的是账本里的记录，下一次打开这个会话才生效。
-         所以这里既不重开会话，也不假装当前这一轮换了身份。 */
-      const CHIP_STYLE_ID = 'meru-preset-switch-style'
-      const CHIP_CSS = [
-        '.mpsw{display:inline-flex;align-items:center;flex:0 0 auto}',
-        '.mpsw-btn{display:inline-flex;align-items:center;justify-content:center;height:22px;padding:0 6px;margin:0;border:0;border-radius:999px;background:transparent;color:var(--dsw-alias-label-tertiary,var(--dsh-text-secondary,#8a8f98));font:inherit;line-height:1;cursor:pointer;transition:background-color .12s ease,color .12s ease}',
-        '.mpsw-btn:hover,.mpsw-btn[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));color:var(--dsw-alias-label-secondary,var(--dsh-text-primary,#222))}',
-        '.mpsw-btn:focus-visible{outline:1px solid var(--dsw-alias-label-tertiary,rgba(127,127,127,.5));outline-offset:1px}',
-        '.mpsw-btn:disabled{cursor:not-allowed;opacity:.55;background:transparent}',
-        '.mpsw-icon{display:inline-flex;align-items:center;justify-content:center}',
-        '.mpsw-icon svg{display:block;width:16px;height:16px;flex:0 0 auto}',
-        '.mpsw-panel{position:fixed;z-index:90;min-width:212px;max-width:300px;display:flex;flex-direction:column;gap:1px;padding:5px;border-radius:10px;border:1px solid var(--dsw-alias-border-secondary,var(--dsh-border,rgba(127,127,127,.3)));background:var(--dsw-alias-bg-elevated,var(--dsh-surface,Canvas));color:CanvasText;box-shadow:0 12px 30px rgba(15,23,42,.20);font:12px/1.5 "Segoe UI","Microsoft YaHei",ui-sans-serif,sans-serif}',
-        '.mpsw-opt{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border:0;border-radius:7px;background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer}',
-        '.mpsw-opt:hover,.mpsw-opt:focus-visible{background:rgba(127,127,127,.12);outline:0}',
-        '.mpsw-opt-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-        '.mpsw-check{flex:0 0 auto;width:14px;text-align:center;color:var(--dsw-alias-label-accent,var(--dsh-accent,#3b82f6));opacity:0}',
-        '.mpsw-opt[aria-checked="true"] .mpsw-check{opacity:1}',
-        '.mpsw-note{padding:7px 8px;color:var(--dsw-alias-label-tertiary,var(--dsh-text-secondary,#8a8f98));font-size:11.5px;line-height:1.5}',
-        '.mpsw-foot{margin-top:3px;padding:4px 8px 2px;border-top:1px solid var(--dsw-alias-border-secondary,rgba(127,127,127,.22));color:var(--dsw-alias-label-tertiary,var(--dsh-text-secondary,#8a8f98));font-size:11px;line-height:1.45}',
-        '.mpsw-toast{position:fixed;z-index:95;max-width:300px;padding:6px 9px;border-radius:8px;border:1px solid var(--dsw-alias-border-secondary,var(--dsh-border,rgba(127,127,127,.3)));background:var(--dsw-alias-bg-elevated,var(--dsh-surface,Canvas));color:CanvasText;box-shadow:0 10px 24px rgba(15,23,42,.18);font:12px/1.5 "Segoe UI","Microsoft YaHei",ui-sans-serif,sans-serif}',
-        '.mpsw-toast.is-ok{color:#2f8f63}',
-        '.mpsw-toast.is-warn{color:#A98B57}',
-        '.mpsw-toast.is-error{color:#C4574F}',
-      ].join('\n')
-
-      let presetStyleDisposer
-      const installPresetStyles = () => {
-        if (presetStyleDisposer) return
-        let el = document.getElementById(CHIP_STYLE_ID)
-        if (!el) {
-          el = document.createElement('style')
-          el.id = CHIP_STYLE_ID
-          el.textContent = CHIP_CSS
-          document.head.append(el)
-        }
-        presetStyleDisposer = () => { const node = document.getElementById(CHIP_STYLE_ID); if (node) node.remove() }
-      }
-      const dropPresetStyles = () => {
-        if (!presetStyleDisposer) return
-        try { presetStyleDisposer() } catch (error) {}
-        presetStyleDisposer = undefined
-      }
-
-      /* Hand-drawn swap mark: two arcs, each with its own chevron, on the 16-unit grid
-         the neighbouring capsules use. Colour rides currentColor so the theme decides. */
-      const PresetSwapIcon = () => e('svg', {
-        viewBox: '0 0 16 16', width: 16, height: 16,
-        fill: 'none', stroke: 'currentColor',
-        strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round',
-        'aria-hidden': 'true',
-      },
-        e('path', { key: 'a', d: 'M2.9 6.4 A5.2 5.2 0 0 1 12.3 5.2' }),
-        e('path', { key: 'b', d: 'M10.2 3.3 L12.5 5.3 L10.3 7.5' }),
-        e('path', { key: 'c', d: 'M13.1 9.6 A5.2 5.2 0 0 1 3.7 10.8' }),
-        e('path', { key: 'd', d: 'M5.8 8.5 L3.5 10.7 L5.7 12.9' }))
-
-      const PresetSwitch = (props) => {
-        const sessionId = presetSessionIdFromProps(props)
-        const [open, setOpen] = React.useState(false)
-        const [pending, setPending] = React.useState(false)
-        const [loading, setLoading] = React.useState(false)
-        const [presets, setPresets] = React.useState([])
-        const [current, setCurrent] = React.useState('')
-        const [source, setSource] = React.useState('')
-        const [anchor, setAnchor] = React.useState(null)
-        const [toast, setToast] = React.useState(null)
-        const rootRef = React.useRef(null)
-        const panelRef = React.useRef(null)
-
-        /* The panel belongs to one Session: navigating away closes it and drops the
-           previous answer instead of carrying it over. */
-        React.useEffect(() => {
-          setOpen(false); setToast(null); setPresets([]); setCurrent(''); setSource('')
-        }, [sessionId])
-
-        /* Both doors close it: a press outside the capsule (or its portaled panel),
-           and Escape. Without those an open panel would trap the pointer. */
-        React.useEffect(() => {
-          if (!open) return undefined
-          const onPointerDown = (event) => {
-            const root = rootRef.current
-            const pop = panelRef.current
-            const target = event && event.target
-            if (root && target && root.contains(target)) return
-            if (pop && target && pop.contains(target)) return
-            setOpen(false)
-          }
-          const onKeyDown = (event) => { if (event && event.key === 'Escape') setOpen(false) }
-          document.addEventListener('pointerdown', onPointerDown, true)
-          document.addEventListener('keydown', onKeyDown)
-          return () => {
-            document.removeEventListener('pointerdown', onPointerDown, true)
-            document.removeEventListener('keydown', onKeyDown)
-          }
-        }, [open])
-
-        React.useEffect(() => {
-          if (!toast) return undefined
-          const timer = setTimeout(() => setToast(null), 4200)
-          return () => clearTimeout(timer)
-        }, [toast])
-
-        if (sessionId === '') return null
-
-        const showToast = (kind, text, title) => setToast({ kind, text, title: title || '' })
-
-        const place = () => {
-          const rect = rootRef.current ? rootRef.current.getBoundingClientRect() : null
-          const width = 232
-          const height = 260
-          const vw = (typeof window !== 'undefined' && window.innerWidth) || 1024
-          const vh = (typeof window !== 'undefined' && window.innerHeight) || 768
-          if (!rect) return { left: 12, top: 12 }
-          return {
-            left: Math.max(8, Math.min(rect.left, vw - width - 12)),
-            top: rect.bottom + 6 + height > vh ? Math.max(8, rect.top - height - 6) : rect.bottom + 6,
-          }
-        }
-
-        const loadList = () => {
-          setLoading(true)
-          setPending(true)
-          fetch('/meru-preset/list?sessionId=' + encodeURIComponent(sessionId), { cache: 'no-store' })
-            .then((response) => response.json())
-            .then((payload) => {
-              if (!payload || payload.ok === false) {
-                const code = presetText(payload && payload.code) || '读取失败'
-                setOpen(false)
-                showToast('error', '切换失败：' + code, payload && (payload.message || payload.note))
-                return
-              }
-              setCurrent(presetText(payload.current))
-              setPresets(Array.isArray(payload.presets) ? payload.presets : [])
-              setSource(presetText(payload.source))
-            })
-            .catch(() => { setOpen(false); showToast('error', '切换失败：网络') })
-            .finally(() => { setLoading(false); setPending(false) })
-        }
-
-        const toggle = () => {
-          if (pending) return
-          if (open) { setOpen(false); return }
-          setAnchor(place())
-          setOpen(true)
-          loadList()
-        }
-
-        const choose = (id) => {
-          const preset = presetText(id)
-          setOpen(false)
-          if (preset === '' || pending) return
-          setPending(true)
-          fetch('/meru-preset/set', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ sessionId, preset }),
-          })
-            .then((response) => response.json())
-            .then((payload) => {
-              const verdict = presetResultText(payload)
-              showToast(
-                verdict.kind,
-                verdict.text,
-                [payload && payload.message, payload && payload.note]
-                  .filter((value) => presetText(value) !== '').join('\n'))
-              if (payload && payload.ok === true) setCurrent(presetText(payload.to) || preset)
-            })
-            .catch(() => showToast('error', '切换失败：网络'))
-            .finally(() => setPending(false))
-        }
-
-        /* Built through a name rather than returned inline: the speech tests slice
-           the file between two markers, and an earlier match here would move the
-           first of them. */
-        const presetRow = (item, index) => {
-          const id = presetText(item && item.id)
-          const checked = id !== '' && id === current
-          const row = e('button', {
-            key: id !== '' ? id : 'preset-' + index,
-            type: 'button', role: 'menuitemradio', className: 'mpsw-opt',
-            'aria-checked': checked ? 'true' : 'false',
-            title: id,
-            onClick: () => choose(id),
-          },
-            e('span', { className: 'mpsw-opt-name' }, presetOptionLabel(item)),
-            e('span', { className: 'mpsw-check', 'aria-hidden': 'true' }, checked ? '✓' : ''))
-          return row
-        }
-        const rows = presets.map(presetRow)
-
-        const note = presetListNote({ source })
-        const panelBody = open ? e('div', {
-          className: 'mpsw-panel', role: 'menu', 'aria-label': '切换预设', ref: panelRef,
-          style: anchor ? { left: anchor.left + 'px', top: anchor.top + 'px' } : undefined,
-        },
-          loading
-            ? e('div', { className: 'mpsw-note' }, '读取中…')
-            : rows.length > 0 ? rows : e('div', { className: 'mpsw-note' }, '没有可选的预设'),
-          note ? e('div', { className: 'mpsw-foot' }, note) : null) : null
-
-        const panel = panelBody && tempPortal && typeof document !== 'undefined' && document.body
-          ? tempPortal(panelBody, document.body)
-          : panelBody
-
-        const toastBody = toast ? e('div', {
-          className: 'mpsw-toast is-' + (toast.kind || 'info'),
-          role: 'status', 'aria-live': 'polite', title: toast.title || undefined,
-          style: anchor
-            ? {
-              left: anchor.left + 'px',
-              top: Math.max(8, Math.min(anchor.top, ((typeof window !== 'undefined' && window.innerHeight) || 768) - 8)) + 'px',
-            }
-            : undefined,
-        }, toast.text) : null
-
-        const toastNode = toastBody && tempPortal && typeof document !== 'undefined' && document.body
-          ? tempPortal(toastBody, document.body)
-          : toastBody
-
-        return e('span', { className: 'mpsw', ref: rootRef },
-          e('button', {
-            type: 'button', className: 'mpsw-btn', title: '切换预设',
-            'aria-label': '切换预设', 'aria-haspopup': 'menu',
-            'aria-expanded': open ? 'true' : 'false',
-            disabled: pending, 'aria-busy': pending ? 'true' : 'false',
-            onClick: toggle,
-          }, e('span', { className: 'mpsw-icon' }, e(PresetSwapIcon, null))),
-          panel,
-          toastNode)
-      }
       let seatDisposers = []
       let styleDisposer
       /* ───────────────────────── speech (3.21.0) ─────────────────────────
@@ -4461,13 +4485,6 @@ function speechCacheKey(messageId, voice, model) {
         install('conversation.chat.assistant-actions', () => slots.register({
           name: 'conversation.chat.assistant-actions', id: 'dsh-zhou.speak', order: 30,
         }, SpeechAction))
-        /* The swap icon shares the header row with the kernel's own preset name: it
-           takes the empty utilities seat rather than replacing conversation.session.header,
-           which the kernel owns (and re-renders on every preset change). order 20 puts it
-           after anything lighter that may land in the same seat. */
-        install('conversation.session.header.utilities', () => slots.register({
-          name: 'conversation.session.header.utilities', id: 'dsh-zhou-preset-switch', order: 20,
-        }, PresetSwitch))
       }
       const dropSeats = () => {
         for (const dispose of seatDisposers.splice(0)) { try { dispose() } catch (error) {} }
@@ -4478,12 +4495,12 @@ function speechCacheKey(messageId, voice, model) {
       const apply = (next) => {
         enabled = next === true
         if (enabled) {
-          installStyles(); installTasksStyles(); installTempStyles(); installPresetStyles(); mountSeats()
+          installStyles(); installTasksStyles(); installTempStyles(); mountSeats()
           installSpeechStyles(); installSpeechMenu(); void speechLoadConfig()
         .then(() => { speechPollStart(); speechNewStart() })
         .catch(() => {})
         } else {
-          dropSeats(); dropStyles(); dropTasksStyles(); dropTempStyles(); dropPresetStyles()
+          dropSeats(); dropStyles(); dropTasksStyles(); dropTempStyles()
           dropSpeechStyles(); dropSpeechMenu(); speechPollStop(); speechNewStop()
         }
       }
@@ -4558,7 +4575,7 @@ function speechCacheKey(messageId, voice, model) {
           window.addEventListener('meru-graph:enabled', onToggle)
           return () => window.removeEventListener('meru-graph:enabled', onToggle)
         })
-        ctx.effect(() => () => { dropSeats(); dropStyles(); dropTasksStyles(); dropTempStyles(); dropPresetStyles() })
+        ctx.effect(() => () => { dropSeats(); dropStyles(); dropTasksStyles(); dropTempStyles() })
       }
 
       /* ===== 每日 token 里程碑弹窗（0.9.0）=====
@@ -4707,7 +4724,7 @@ function speechCacheKey(messageId, voice, model) {
 
       /* usage 组件：没有开关，装上就一直生效 */
       try {
-        const usage = __usageShell(__usageRequire)
+        const usage = __usageExports
         if (usage && typeof usage.apply === 'function') usage.apply(ctx)
       } catch (error) { diag('usage-failed', { msg: String((error && error.message) || error) }) }
 
