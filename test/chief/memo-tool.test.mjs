@@ -142,12 +142,12 @@ test('reading a memo that does not exist yet is not an error', async () => {
   assert.match(result.message, /no memo yet/u);
 });
 
-test('a 1400 B memo is written whole, and reads back byte-identical', async () => {
+test('a 1750 B memo is written whole, and reads back byte-identical', async () => {
   const tool = memo();
-  const text = memoOf([180, 270, 800, 150]);
+  const text = memoOf([200, 300, 1000, 182]);
   const checked = validateMemo(text);
   assert.equal(checked.ok, true, checked.ok ? '' : checked.message);
-  assert.ok(checked.bytes < 1741 && checked.bytes >= 1360, `${checked.bytes} B`);
+  assert.ok(checked.bytes < 2000 && checked.bytes >= 1700, `${checked.bytes} B`);
   const result = await tool.execute({ content: text }, exec(ROOT));
   assert.equal(result.ok, true, result.message);
   assert.equal(result.written, true);
@@ -160,22 +160,22 @@ test('a 1400 B memo is written whole, and reads back byte-identical', async () =
   assert.equal(read.sections.length, 4);
 });
 
-test('an 1800 B memo is refused and the file keeps its md5', async () => {
+test('a 2188 B memo is refused and the file keeps its md5', async () => {
   const tool = memo();
-  const before = memoOf([180, 270, 800, 150]);
+  const before = memoOf([200, 300, 1000, 182]);
   assert.equal((await tool.execute({ content: before }, exec(ROOT))).ok, true);
   const target = memoPath(ROOT);
   const digest = md5Of(target);
 
-  const over = memoOf([200, 300, 950, 291]);
-  assert.ok(Buffer.byteLength(over, 'utf8') > 1741);
+  const over = memoOf([260, 360, 1150, 350]);
+  assert.ok(Buffer.byteLength(over, 'utf8') > 2000);
   const result = await tool.execute({ content: over }, exec('s-memo-budget'));
   // Use the same Session whose file we are watching, so md5 is the whole story.
   const refused = await tool.execute({ content: over }, exec(ROOT));
   assert.equal(refused.ok, false);
   assert.equal(refused.written, false);
   assert.equal(refused.code, 'E_MEMO_TOO_LONG');
-  assert.match(refused.message, /1741 B budget/u);
+  assert.match(refused.message, /2000 B budget/u);
   assert.equal(refused.sections.length, 4);
   assert.equal(md5Of(target), digest, 'a refused write must not touch the file');
   assert.equal(fs.readFileSync(target, 'utf8'), before);

@@ -66,17 +66,49 @@ function loadClientHalf() {
 }
 
 const source = readFileSync(join(root, 'client.js'), 'utf8')
+import { boardOf } from '../../lib/position/host.js'
+
 const client = loadClientHalf()
 const api = client.positionSwitch
 assert.ok(api, 'client.js must export the positionSwitch helpers')
 
-test('the capsule writes the bound position label and nothing at all when unbound', () => {
+test('the capsule writes the current position label, and only hides when there is no board at all', () => {
   assert.equal(api.positionChipLabel({ id: 'p1', label: '写测试的' }), '写测试的')
   assert.equal(api.positionChipLabel({ id: 'p1', label: '   ' }), '')
-  assert.equal(api.positionChipLabel(null), '', 'no placeholder word for an unbound session')
+  assert.equal(api.positionChipLabel(null), '', 'no card and no Temp card means no capsule')
   assert.equal(api.positionChipLabel(undefined), '')
   assert.ok(!source.includes('未分配'), 'the header never shows a placeholder label')
-  assert.match(source, /board === null \|\| board\.current === null\) return null/u)
+  assert.match(source, /board === null\) return null/u)
+  assert.match(source, /const shown = positionShown\(board\)/u)
+})
+
+/* These run on the Host's own boardOf output, not on a fixture: the capsule's
+   Temp entry must not depend on the position list carrying a `temp` row. */
+test('an unbound session shows Temp 临时 from the constant, even when the list is empty', () => {
+  const board = boardOf(() => ({ positions: {}, bindings: {}, groups: [], problems: [] }), 's-unbound')
+  assert.deepEqual(board.positions, [])
+  assert.equal(board.current, null)
+  const shown = api.positionShown(board)
+  // The helper comes from a vm realm: its Object.prototype differs, so compare fields.
+  assert.equal(shown.id, 'temp')
+  assert.equal(shown.label, 'Temp 临时')
+  assert.equal(api.positionChipLabel(shown), 'Temp 临时')
+})
+
+test('a bound session shows the card it is bound to, not Temp', () => {
+  const board = boardOf(
+    () => ({ positions: { prunus: { label: 'Prunus 开发' } }, bindings: { 's-1': 'prunus' }, groups: [], problems: [] }),
+    's-1',
+  )
+  assert.equal(api.positionChipLabel(api.positionShown(board)), 'Prunus 开发')
+})
+
+test('showing Temp writes nothing; only picking a different card does', () => {
+  const board = boardOf(() => ({ positions: {}, bindings: {}, groups: [], problems: [] }), 's-unbound')
+  const shown = api.positionShown(board)
+  assert.equal(api.positionWriteNeeded(shown, 'temp'), false, 'opening the menu on Temp is not a write')
+  assert.equal(api.positionWriteNeeded(shown, 'prunus'), true)
+  assert.equal(api.positionWriteNeeded({ id: 'prunus', label: '开发席' }, 'prunus'), false)
 })
 
 test('an option shows its label and falls back to the id when the label is empty', () => {
@@ -171,7 +203,7 @@ test('a refusal keeps its code visible instead of pretending nothing happened', 
 })
 
 test('an unreadable board renders nothing — no capsule, no error', () => {
-  assert.match(source, /if \(sessionId === '' \|\| dead \|\| board === null \|\| board\.current === null\) return null/u)
+  assert.match(source, /if \(sessionId === '' \|\| dead \|\| board === null\) return null/u)
   assert.match(source, /\.catch\(\(\) => setDead\(true\)\)/u)
 })
 
@@ -187,11 +219,11 @@ test('the capsule sits on the header-actions seat the token number used to own',
   assert.ok(!source.includes('mu-inline'), 'the header token span has no renderer left')
 })
 
-test('our own preset capsule is gone, so the host one shows through', () => {
-  assert.ok(!source.includes('presetSwitch'), 'no preset helpers of ours')
-  assert.ok(!source.includes('meru-preset-switch-style'), 'no preset stylesheet of ours')
-  assert.ok(!source.includes('conversation.session.header.utilities'), 'no seat taken on the utilities slot')
-  assert.ok(!source.includes('PresetSwitch'), 'no preset component left behind')
+test('the preset capsule is back on the utilities seat, next to the position capsule', () => {
+  assert.match(source, /place\('conversation\.session\.header\.actions', 'dsh-zhou-position-switch', 10, PositionSwitch\)/u)
+  assert.match(source, /name: 'conversation\.session\.header\.utilities', id: 'dsh-zhou-preset-switch', order: 20,/u)
+  assert.ok(source.includes('installPresetStyles()'), 'preset stylesheet is installed again')
+  assert.ok(client.presetSwitch, 'the preset helpers reach the outer module too')
 })
 
 test('choosing the position a session already has writes nothing', () => {
@@ -201,7 +233,7 @@ test('choosing the position a session already has writes nothing', () => {
   assert.equal(api.positionWriteNeeded(null, null), false, 'already unassigned: nothing to unbind')
   assert.equal(api.positionWriteNeeded({ id: 'p1' }, null), true, 'unbinding a bound session is a write')
   assert.equal(api.positionWriteNeeded({ id: 'p1' }, undefined), true)
-  assert.ok(source.includes('if (!positionWriteNeeded(board.current, positionId))'), 'the component must check before the POST')
+  assert.ok(source.includes('if (!positionWriteNeeded(shown, positionId))'), 'the component must check before the POST')
 })
 
 test('the session id comes from whichever prop the slot supplies', () => {

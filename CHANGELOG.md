@@ -1,3 +1,16 @@
+## 3.32.1 - 2026-12-13
+
+### 修：职位胶囊在未绑定会话里不显示
+
+- `client.js` 新增 `POSITION_TEMP_FALLBACK` 与 `positionShown(board)`：未绑定会话直接给「Temp 临时」，不再依赖 `board.positions` 里有没有 id 为 `temp` 的项。
+- `lib/position/host.js` 的 `labelOf()` 先读 `label` 再兜底 `name`（`store.js` 存的是 `label`），修掉职位名显示成裸 id 的问题。
+- 用例改用真 `boardOf()` 输出；删掉手搓假 temp 的 fixture。
+
+### 改：mps_memo 配额放宽、报错一次列全
+
+- 总量 1741 → 2000 B，行数 24 → 32，软线 1360 → 1700；四栏 200/300/950/291 → 260/360/1150/350。
+- `validateMemo()` 先测全部项再拼一条消息，一次列出每个超长行、行数超额、各段超额与总量；返回 `problems` 数组，`code` 仍按第一类给。
+
 ## 3.32.0 — 2026-12-13
 
 ### 加：职位（position）子系统并入本包

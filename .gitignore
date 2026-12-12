@@ -14,3 +14,4 @@ diag.jsonl
 _spike/
 _publish/
 /*.tgz
+dist/*.tgz

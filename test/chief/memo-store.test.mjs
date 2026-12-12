@@ -96,36 +96,36 @@ test('the empty template has the four headings, in the one allowed order', () =>
   assert.ok(checked.bytes < MEMO_LIMITS.softBytes, `template is ${checked.bytes} B`);
 });
 
-test('a 1400 B memo validates', () => {
-  const text = memoOf([180, 270, 800, 150]);
+test('a 1750 B memo validates, and it is past the soft line', () => {
+  const text = memoOf([200, 300, 1000, 182]);
   assert.ok(byteLength(text) < MEMO_LIMITS.totalBytes);
   assert.ok(byteLength(text) >= MEMO_LIMITS.softBytes);
   const checked = validateMemo(text);
   assert.equal(checked.ok, true, checked.ok ? '' : checked.message);
-  assert.equal(checked.soft, true, 'past 1360 B is a warning, not a refusal');
+  assert.equal(checked.soft, true, 'past 1700 B is a warning, not a refusal');
 });
 
-test('an 1800 B memo is refused by total, with every section count attached', () => {
-  const text = memoOf([200, 300, 950, 291]);
+test('a 2188 B memo is refused by total, with every section count attached', () => {
+  const text = memoOf([260, 360, 1150, 350]);
   assert.ok(byteLength(text) > MEMO_LIMITS.totalBytes, `${byteLength(text)} B`);
   const checked = validateMemo(text);
   assert.equal(checked.ok, false);
   assert.equal(checked.code, 'E_MEMO_TOO_LONG');
-  assert.match(checked.message, /1741 B budget/u);
+  assert.match(checked.message, /2000 B budget/u);
   assert.equal(checked.sections.length, 4);
   for (const section of checked.sections) assert.equal(typeof section.bytes, 'number');
 });
 
 test('a section over its own budget names the section', () => {
-  const text = memoOf([100, 100, 951, 100]);
+  const text = memoOf([100, 100, 1151, 100]);
   const checked = validateMemo(text);
   assert.equal(checked.ok, false);
   assert.equal(checked.code, 'E_MEMO_TOO_LONG');
-  assert.match(checked.message, /固定流程 \d+\/950 B/u);
+  assert.match(checked.message, /固定流程 \d+\/1150 B/u);
 });
 
-test('more than 24 lines is its own refusal', () => {
-  const body = Array.from({ length: 22 }, (_, index) => `l${index}`).join('\n');
+test('more than 32 lines is its own refusal', () => {
+  const body = Array.from({ length: 30 }, (_, index) => `l${index}`).join('\n');
   const text = ['## 我是谁', body, '', '## 我在做什么', '', '## 固定流程', '', '## 常联系', ''].join('\n');
   const parsed = parseMemo(text);
   assert.equal(parsed.ok, true);
@@ -150,7 +150,7 @@ test('the shape is strict: missing, reordered, duplicated and pre-heading conten
   const reordered = good.replace('## 我是谁', '## TEMP').replace('## 常联系', '## 我是谁').replace('## TEMP', '## 常联系');
   assert.equal(validateMemo(reordered).code, 'E_MEMO_BAD_SHAPE');
   // duplicated heading inside a body
-  const duplicated = good.replace('（300 B：每条一行，前缀 [进行] [等谁] [卡住] [待验]。）', '## 我是谁');
+  const duplicated = good.replace('（360 B：每条一行，前缀 [进行] [等谁] [卡住] [待验]。）', '## 我是谁');
   assert.equal(validateMemo(duplicated).code, 'E_MEMO_BAD_SHAPE');
   // content before the first heading
   const prefixed = `stray line\n${good}`;
@@ -165,7 +165,7 @@ test('a refused write never happens: the tool layer validates first, so md5 cann
   assert.equal(writeMemoFile(sessionId, before).ok, true);
   const digest = md5Of(target);
   // An over-budget candidate, validated and never written.
-  const after = memoOf([200, 300, 950, 291]);
+  const after = memoOf([260, 360, 1150, 350]);
   assert.equal(validateMemo(after).ok, false);
   assert.equal(md5Of(target), digest);
   assert.equal(fs.readFileSync(target, 'utf8'), before);
@@ -212,8 +212,8 @@ test('the injected block is verbatim, wrapped, and starts with the disclaimer', 
   assert.ok(block.endsWith(`</${MEMO_SECTION_NAME}>`));
 });
 
-test('an over-budget file is cut at 1741 B and says how long it was', () => {
-  const text = memoOf([200, 300, 950, 291]);
+test('an over-budget file is cut at 2000 B and says how long it was', () => {
+  const text = memoOf([260, 360, 1150, 350]);
   const total = byteLength(text);
   assert.ok(total > MEMO_LIMITS.totalBytes);
   const block = renderMemoBlock(text);
@@ -221,8 +221,8 @@ test('an over-budget file is cut at 1741 B and says how long it was', () => {
   assert.ok(byteLength(block) > MEMO_LIMITS.totalBytes, 'the note itself is extra');
 });
 
-test('a file past 1360 B carries the soft warning', () => {
-  const text = memoOf([180, 270, 800, 150]);
+test('a file past 1700 B carries the soft warning', () => {
+  const text = memoOf([200, 300, 1000, 182]);
   assert.ok(byteLength(text) >= MEMO_LIMITS.softBytes);
   assert.ok(renderMemoBlock(text).includes('该删了'));
 });

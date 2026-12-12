@@ -10,7 +10,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import test from 'node:test'
+import { TEMP_CARD_ID, seedPositions } from '../../lib/position/cards.js'
 import { boardOf, bindOf, createPositionRoutes, labelOf } from '../../lib/position/host.js'
+import { loadPositionsChecked } from '../../lib/position/store.js'
 
 function workspace({ positions = {}, bindings = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-position-host-'))
@@ -193,4 +195,22 @@ test('路由：请求体不是 JSON → 400，不算服务端错误', async () =
     assert.equal(res.out.status, 400)
     assert.equal(res.json().code, 'E_POSITION_BODY')
   } finally { ws.close() }
+})
+
+/* The fixture-based cases above hand boardOf whatever positions they like. This
+   one goes through the real read path instead — the same seeding the Host runs
+   on every read — because the capsule's Temp entry depends on that card existing
+   in the list it actually gets. */
+test('GET positions：走真读取路径时，未绑定会话的列表里一定有 Temp 卡（胶囊靠它才有文案）', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-position-seeded-'))
+  try {
+    const checked = loadPositionsChecked(dir)
+    const seeded = seedPositions({ ...(checked.state ?? {}), positions: {} })
+    const readStore = () => ({ positions: seeded.positions, bindings: {}, groups: [], problems: [] })
+    const board = boardOf(readStore, 's-unbound')
+    const temp = board.positions.find((item) => item.id === TEMP_CARD_ID)
+    assert.ok(temp, 'the seeded table must carry the Temp card')
+    assert.equal(temp.label, 'Temp 临时')
+    assert.equal(board.current, null, 'unbound is still reported as unbound by the Host')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
