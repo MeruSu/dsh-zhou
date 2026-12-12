@@ -29,15 +29,14 @@ const ROSTER = ['begonia', 'hydrangea', 'mutabilis', 'orchid', 'prunus', 'temp',
 
 function blocks() {
   const parts = text.split('\n- insert:\n');
-  // Fourteen top-level inserts: seven preset blocks plus temp-archive, the bare
-  // client row, the usage host row, the speech host row, the preset-gui row and
-  // the temp-queue host row (3.24.0: /meru-temp/state|mark — the capsule asks the
-  // 3.27.0 adds the approval-host row (approval/request: rules → approver pointer → user).
-// 0.9.0 adds the achievement-host row (/dsh-zhou-achievement: milestone popup, opt-out switch).
-  // Host instead of trusting its own localStorage mirror).
+  // Seventeen top-level inserts: seven preset blocks plus ten host rows —
+  // temp-archive, the bare client row, usage, speech, preset-gui, temp-queue
+  // (3.24.0: /meru-temp/state|mark — the capsule asks the Host instead of
+  // trusting its own localStorage mirror), approval-host (3.27.0),
+  // achievement-host (0.9.0), tool-watch (3.30.2) and position (3.32.0).
   // The bare row is named by the bare package specifier, which is what lets
   // dsh-client-modules attach client.js, and its module is graph-host.js.
-  assert.equal(parts.length - 1, 16, 'the patch document has sixteen top-level inserts (seven presets plus nine host rows: 3.30.2 added tool-watch)');
+  assert.equal(parts.length - 1, 17, 'the patch document has seventeen top-level inserts (seven presets plus ten host rows: 3.32.0 added position)');
   return parts.slice(1).map((chunk) => {
     const id = (chunk.match(/^ {4}- id: preset-([\w-]+)/m) ?? [])[1];
     // `preset-*` is the preset block namespace; a host row must never be read as

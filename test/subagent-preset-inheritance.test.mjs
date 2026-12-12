@@ -37,7 +37,7 @@ const PRESETS = ['temp', 'wisteria', 'mutabilis', 'orchid', 'hydrangea', 'begoni
 
 function blocks() {
   const parts = text.split('\n- insert:\n');
-  assert.equal(parts.length - 1, 16, 'the patch document has sixteen top-level inserts (seven presets plus nine host rows: 3.30.2 added tool-watch)');
+  assert.equal(parts.length - 1, 17, 'the patch document has seventeen top-level inserts (seven presets plus ten host rows: 3.32.0 added position)');
   return parts.slice(1).map((chunk) => {
     const preset = (chunk.match(/^ {4}- id: preset-([\w-]+)/m) ?? [])[1];
     return { preset, chunk };

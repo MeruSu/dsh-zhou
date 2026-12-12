@@ -1,3 +1,18 @@
+## 3.32.0 — 2026-12-13
+
+### 加：职位（position）子系统并入本包
+
+原先独立成包的 `dsh-position` 整份并进来：`lib/position/`（16 个模块 + 12 个测试文件）、入口 `position.js`、`package.json` 的 `exports`/`files` 各加一条、`cordis.patch.yml` 末尾挂 `dsh-zhou/position`。那条独立包不再单独维护。
+
+- **一职位一张平表**：职位 / 工具组 / 工具 / 来源 / 动作，五个字段灌进四个层级（常驻、常驻组、不常用组、禁用）。没有语义上的「分组树」，就是一张表分层。
+- **四个工具全局注册**：`mps_pos_list`（职位名 + 描述，只读）、`mps_tool_status`（某职位四层各挂哪些工具，只列组名与工具名）、`mps_tool_stats`（28 天调用次数，按工具降序，不给职位＝合计）、`mps_tool_root`（改表：`"all"` 整表覆盖 / `"row"` 增量改，`rows` 可批量套到多个职位）。
+- **`mps_tool_root` 只在主脑卡（Wisteria）下出现**，step 时判定，不是全局可见；其余会话只能读。
+- **禁组写进禁用层**，不另开表；`stats` 只统计工具级调用。
+- **绑定唯一入口** `POST /dsh-position/bind`；会话标题栏那颗职位胶囊（本包 `client.js`，3.31.2 落座）读 `GET /dsh-position/positions`，不推断、不缓存。
+- 没绑定职位的会话按 Temp 临时卡跑，不会因为缺绑定而掉工具。
+
+测试：`test/position/` 12 个文件全过；全量 151 个测试文件 151 过、0 失败。注意必须在仓库根目录跑（`test/chief/backup-root.test.mjs` 有一条断言禁止 cwd 下存在 `cangku/`，从工作区根目录跑会误报）。
+
 ## 3.31.2 — 2026-12-12
 
 ### 删：会话页头那颗预设切换胶囊（那是宿主的，我们多了一颗）

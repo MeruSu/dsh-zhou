@@ -1,0 +1,247 @@
+/**
+ * The runtime's one hard promise: what the model can call is recomputed, and a
+ * load/unload really changes it *before the next step*.
+ *
+ * There is no Host process here — `restrict` is a stub that records the filter,
+ * exactly the shape `tools.restrict` has in a real Agent scope: `{allow}` is a
+ * whitelist, restrictions intersect, and an empty filter fails.
+ *
+ * The position carries a sheet (`table`) and the store hands the runtime no
+ * group library at all: every group name the runtime knows comes from the sheet.
+ */
+
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+
+import { PositionRuntime } from '../../lib/position/runtime.js'
+import { makeRow } from '../../lib/position/table.js'
+
+const table = () => [
+  makeRow({ tool: 'bash', tier: 'base' }),
+  makeRow({ tool: 'mcp__mem__recall', group: 'g-mem', groupDescription: '记忆', tier: 'baseGroups' }),
+  makeRow({ tool: 'mcp__off__quiet', tier: 'disabled' }),
+]
+
+const fakeStore = ({ surface = 'plain', bindings = new Map([['s1', 'p1']]) } = {}) => {
+  const position = {
+    id: 'p1',
+    label: '冬官',
+    surface,
+    preset: 'prunus',
+    presetTools: 'ignore',
+    persona: null,
+    table: table(),
+  }
+  // The Temp card is always there: it is what an unbound session runs as, and
+  // its empty sheet on a `plain` surface means "no narrowing".
+  const temp = { id: 'temp', label: 'Temp 临时', builtin: true, surface: 'plain', preset: null, presetTools: 'ignore', persona: null, table: [] }
+  // `groups: []` on purpose: the sheet is the only group source left.
+  return { positions: new Map([['p1', position], ['temp', temp]]), bindings, groups: [] }
+}
+
+const SCHEMAS = [{ name: 'bash' }, { name: 'mcp__mem__recall' }, { name: 'mcp__off__quiet' }, { name: 'mcp__other__thing' }]
+
+/** An Agent whose `ctx` answers `tools` and `systemPrompt` the way a real one does. */
+function fakeAgent(id, { onRegister } = {}) {
+  const scope = {
+    restrictRules: [],
+    registered: [],
+    tools: {
+      register: (definition) => {
+        scope.registered.push(definition.name)
+        onRegister?.(definition)
+        return () => {}
+      },
+      restrict: (rule) => {
+        scope.restrictRules.push(rule)
+        return () => {}
+      },
+      // A real `schemas()` lists what the scope has registered, the two
+      // management tools included.
+      schemas: () => [...SCHEMAS, ...scope.registered.map((name) => ({ name }))],
+    },
+    systemPrompt: { section: () => () => {} },
+  }
+  return { id, ctx: { get: (name) => scope[name], scope } }
+}
+
+const deps = (agent) => ({
+  schemasOf: () => agent.ctx.get('tools').schemas(),
+  restrict: () => targetRestrict(agent),
+  section: (target) => target.ctx.get('systemPrompt').section({}),
+  sections: () => [],
+})
+
+/** `restrict` is scope-local; every call appends a rule, the latest wins. */
+let targetRestrict = (agent) => (rule) => agent.ctx.get('tools').restrict(rule)
+
+/** The latest filter is a whitelist unless it is the `deny` fallback. */
+const lastAllow = (agent) => {
+  const rule = agent.ctx.scope.restrictRules.at(-1)
+  assert.deepEqual(Object.keys(rule), ['allow'], 'a non-empty surface is expressed as allow')
+  return rule.allow
+}
+
+test('install mounts the sections and allows only what the position can see', () => {
+  const agent = fakeAgent('s1')
+  const runtime = new PositionRuntime({ readStore: () => fakeStore({ surface: 'meru-enhanced' }) })
+  const result = runtime.install(agent, deps(agent))
+
+  assert.equal(result.ok, true)
+  const allow = lastAllow(agent)
+  assert.ok(!allow.includes('mcp__off__quiet'), 'disabled is not allowed')
+  assert.ok(allow.includes('mcp__other__thing'), 'unfiled is baseline in meru-enhanced')
+  assert.ok(!allow.includes('mcp__mem__recall'), 'a selected group starts closed')
+  assert.ok(allow.includes('bash'), 'base stays visible')
+  // The management tools are global now, so nothing is registered per Agent —
+  // `install` only mounts sections and installs the filter.
+  assert.deepEqual(agent.ctx.scope.registered, [], 'no per-Agent registration')
+})
+
+test('loading a group makes its tool callable without a reload', () => {
+  const agent = fakeAgent('s1')
+  const runtime = new PositionRuntime({ readStore: () => fakeStore() })
+  runtime.install(agent, deps(agent))
+
+  const loaded = runtime.applyLoad(agent, { action: 'load', group: 'g-mem' }, deps(agent))
+  assert.equal(loaded.ok, true)
+  assert.equal(loaded.changed, true)
+  assert.deepEqual(loaded.unknown, [], 'the group name is the one the sheet uses')
+  assert.deepEqual(loaded.loaded.groups, ['g-mem'])
+
+  const allow = lastAllow(agent)
+  assert.ok(allow.includes('mcp__mem__recall'), 'the opened group is visible')
+  assert.ok(!allow.includes('mcp__other__thing'), 'nothing else is')
+})
+
+test('unloading closes it again', () => {
+  const agent = fakeAgent('s1')
+  const runtime = new PositionRuntime({ readStore: () => fakeStore() })
+  runtime.install(agent, deps(agent))
+  runtime.applyLoad(agent, { action: 'load', group: 'g-mem' }, deps(agent))
+  runtime.applyLoad(agent, { action: 'unload', group: 'g-mem' }, deps(agent))
+
+  assert.ok(!lastAllow(agent).includes('mcp__mem__recall'))
+})
+
+test('banning a group takes its tools out of the visible set on the next refresh', () => {
+  const agent = fakeAgent('s1')
+  const store = fakeStore()
+  const runtime = new PositionRuntime({ readStore: () => store })
+  runtime.install(agent, deps(agent))
+  runtime.applyLoad(agent, { action: 'load', group: 'g-mem' }, deps(agent))
+  assert.ok(lastAllow(agent).includes('mcp__mem__recall'), 'open and visible before the ban')
+
+  // `mps_tool_ban` = every row of that group moves to `disabled`, remembering
+  // where it came from so a second call can put it back.
+  const position = store.positions.get('p1')
+  position.table = position.table.map((row) =>
+    row.group === 'g-mem' ? { ...row, tier: 'disabled', restoreTier: 'baseGroups' } : row,
+  )
+  const refreshed = runtime.refresh(agent, deps(agent))
+
+  assert.equal(refreshed.ok, true)
+  assert.ok(!lastAllow(agent).includes('mcp__mem__recall'), 'a banned group is not visible even though it was opened')
+  assert.deepEqual(runtime.snapshot('s1').entries.map((entry) => entry.id), [], 'and it is gone from the catalog')
+})
+
+test('meru-enhanced admits unfiled tools but still hides disabled ones', () => {
+  const agent = fakeAgent('s1')
+  const runtime = new PositionRuntime({ readStore: () => fakeStore({ surface: 'meru-enhanced' }) })
+  runtime.install(agent, deps(agent))
+
+  const allow = lastAllow(agent)
+  assert.ok(allow.includes('mcp__other__thing'), 'baseline is visible')
+  assert.ok(!allow.includes('mcp__off__quiet'), 'disabled still wins')
+  assert.ok(!allow.includes('mcp__mem__recall'), 'a selected group still starts closed')
+})
+
+test('a tool the Host registers later is invisible until it is filed', () => {
+  const agent = fakeAgent('s1')
+  const runtime = new PositionRuntime({ readStore: () => fakeStore() })
+  runtime.install(agent, deps(agent))
+  // The whitelist was computed from the schemas that existed at install time.
+  const allow = lastAllow(agent)
+  assert.ok(!allow.includes('mcp__late__arrival'), 'a later registration is not in the allow list')
+  assert.ok(!Object.hasOwn(agent.ctx.scope.restrictRules.at(-1), 'deny'), 'and the rule is a whitelist, not a deny list')
+})
+
+test('a surface that would be empty is expressed as deny, because an empty allow fails', () => {
+  const agent = fakeAgent('s1')
+  const onlyDisabled = [{ name: 'mcp__off__quiet' }]
+  const runtime = new PositionRuntime({ readStore: () => fakeStore({ surface: 'meru-enhanced' }) })
+  const localDeps = { ...deps(agent), schemasOf: () => onlyDisabled }
+  runtime.install(agent, localDeps)
+
+  const rule = agent.ctx.scope.restrictRules.at(-1)
+  assert.deepEqual(rule, { deny: ['mcp__off__quiet'] }, 'nothing visible, so deny everything by name')
+})
+
+test('a session with no binding runs as the Temp card', () => {
+  const agent = fakeAgent('lonely')
+  const runtime = new PositionRuntime({ readStore: () => fakeStore() })
+  const result = runtime.install(agent, deps(agent))
+
+  const refreshed = runtime.refresh(agent, deps(agent))
+  assert.equal(result.ok, true, 'an unbound session is governed, not skipped')
+  assert.equal(refreshed.unrestricted, true, 'an empty sheet means "no narrowing"')
+  assert.deepEqual(runtime.snapshot('lonely').position.id, 'temp')
+  assert.equal(agent.ctx.scope.restrictRules.length, 0, 'no filter at all, because an empty allow would hide everything')
+})
+
+test('uninstall drops the filter and the bookkeeping', () => {
+  const agent = fakeAgent('s1')
+  let disposed = 0
+  agent.ctx.get('tools').restrict = () => () => {
+    disposed += 1
+  }
+  const runtime = new PositionRuntime({ readStore: () => fakeStore({ surface: 'meru-enhanced' }) })
+  runtime.install(agent, deps(agent))
+  runtime.uninstall(agent)
+
+  assert.equal(runtime.states.has('s1'), false)
+  assert.equal(runtime.agents.has('s1'), false, 'the Agent reference is dropped too')
+  assert.equal(disposed, 1, 'the restriction is lifted exactly once')
+})
+
+test('compaction forgets what was opened', () => {
+  const agent = fakeAgent('s1')
+  const runtime = new PositionRuntime({ readStore: () => fakeStore() })
+  runtime.install(agent, deps(agent))
+  runtime.applyLoad(agent, { action: 'load', group: 'g-mem' }, deps(agent))
+  runtime.forgetLoaded(agent, deps(agent))
+
+  assert.equal(runtime.snapshot('s1').entries.length, 1, 'the catalog comes back')
+  assert.ok(!lastAllow(agent).includes('mcp__mem__recall'))
+})
+
+test('a plain position registers nothing per Agent but still narrows', () => {
+  const agent = fakeAgent('s1')
+  const runtime = new PositionRuntime({ readStore: () => fakeStore() })
+  runtime.install(agent, deps(agent))
+
+  assert.deepEqual(agent.ctx.scope.registered, [], 'global registration leaves the Agent scope empty')
+  assert.ok(!lastAllow(agent).includes('mcp__other__thing'), 'a plain sheet with rows still narrows')
+})
+
+test('mps_tool_root is offered on the wisteria card, and only there', () => {
+  const bound = new Map([['s1', 'wisteria'], ['s2', 'prunus']])
+  const store = fakeStore({ bindings: bound })
+  store.positions.set('wisteria', { ...store.positions.get('p1'), id: 'wisteria', label: 'Wisteria 主脑' })
+  store.positions.set('prunus', { ...store.positions.get('p1'), id: 'prunus', label: 'Prunus 开发' })
+  const runtime = new PositionRuntime({ readStore: () => store })
+
+  assert.equal(runtime.seesToolRoot('s1'), true, 'the leader card sees it')
+  assert.equal(runtime.seesToolRoot('s2'), false, 'a bound non-leader card does not')
+  assert.equal(runtime.seesToolRoot('unbound'), false, 'unbound runs as Temp, whose preset is unknown here')
+})
+
+test('an unbound session sees root only while its preset is wisteria', () => {
+  const agent = fakeAgent('s3')
+  agent.ctx.get = (name) =>
+    name === 'agentPresets' ? { composedPreset: () => 'wisteria' } : { tools: { schemas: () => [], restrict: () => () => {} }, systemPrompt: { section: () => () => {} } }
+  const runtime = new PositionRuntime({ readStore: () => fakeStore({ bindings: new Map() }) })
+  runtime.install(agent, deps(agent))
+
+  assert.equal(runtime.seesToolRoot('s3'), true, 'the preset stands in when there is no card binding')
+})
