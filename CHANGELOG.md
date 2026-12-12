@@ -1,3 +1,11 @@
+## 3.32.2 — 2026-12-13
+
+### 修：预设切换胶囊没出现（注册放进了没启用的壳）
+
+- `client.js:2110` 在 `__usageShell` 里、紧接职位胶囊那条 `place()` 之后注册 `conversation.session.header.utilities` 的 `dsh-zhou-preset-switch`。`PresetSwitch` 与 `installPresetStyles()` 本就在这个作用域，没有改导入。
+- 删掉 `mountSeats()` 里那条同 id 的 `slots.register`（那组座位所属的界面在本机没挂起来，注册等于没发生；实测 `composer.dock` 里连 `dsh-zhou-temp-pill` 都不在，正好互证）。
+- `test/chief/preset-client.test.mjs` 新增一条：注册必须出现在 `__usageShell` 区间内、全文件该 id 只能出现一次、且不得是裸 `slots.register`；`test/chief/position-client.test.mjs` 的旧断言改钉新写法。
+
 ## 3.32.1 - 2026-12-13
 
 ### 修：职位胶囊在未绑定会话里不显示

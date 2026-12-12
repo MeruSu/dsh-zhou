@@ -2103,6 +2103,11 @@ window.__ModuleLoader__.load({
         }
       }
       place('conversation.session.header.actions', 'dsh-zhou-position-switch', 10, PositionSwitch)
+      /* The preset swap icon sits on the utilities seat next to the kernel's own preset
+         name; the kernel owns conversation.session.header and re-renders it. It must be
+         registered HERE, inside __usageShell: the mountSeats() shell is not mounted in the
+         host, so a registration there never renders. */
+      place('conversation.session.header.utilities', 'dsh-zhou-preset-switch', 20, PresetSwitch)
       place('conversation.hero.frame', 'dsh-meru-usage-hero-heatmap', 10, withUi(HeroFrame))
       /* ---------- 今日 token：把侧栏用户名那一行显示成「名字（xx token）」 ---------- */
       const diagToday = (stage, extra) => {
@@ -4818,13 +4823,6 @@ function speechCacheKey(messageId, voice, model) {
           name: 'conversation.chat.assistant-actions', id: 'dsh-zhou.speak', order: 30,
         }, SpeechAction))
       }
-        /* The swap icon shares the header row with the kernel's own preset name: it
-           takes the empty utilities seat rather than replacing conversation.session.header,
-           which the kernel owns (and re-renders on every preset change). order 20 puts it
-           after anything lighter that may land in the same seat. */
-        install('conversation.session.header.utilities', () => slots.register({
-          name: 'conversation.session.header.utilities', id: 'dsh-zhou-preset-switch', order: 20,
-        }, PresetSwitch))
       const dropSeats = () => {
         for (const dispose of seatDisposers.splice(0)) { try { dispose() } catch (error) {} }
       }
