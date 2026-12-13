@@ -239,7 +239,7 @@ test('renderCatalogText wraps the entries in the tag, marks a replacement and a 
   const plain = renderCatalogText(entries)
   assert.ok(plain.startsWith('<available_tool_groups>\n'))
   assert.ok(plain.endsWith('\n</available_tool_groups>'))
-  assert.ok(plain.includes('用 mps_tool_status({open:"<组名>"}) 打开'))
+  assert.ok(plain.includes('用 mps_tool_list({open:"<组名>"}) 打开'))
   assert.ok(!plain.includes('这是完整替换'))
 
   const update = renderCatalogText(entries, { update: true })
@@ -249,14 +249,14 @@ test('renderCatalogText wraps the entries in the tag, marks a replacement and a 
   const reset = renderCatalogText(entries, { reset: true })
   assert.ok(reset.includes('会话被压缩，之前打开的组需重新打开'))
   const tail = reset.split('\n')
-  assert.equal(tail[tail.length - 2], '用 mps_tool_status({open:"<组名>"}) 打开，打开后本会话一直可见')
+  assert.equal(tail[tail.length - 2], '用 mps_tool_list({open:"<组名>"}) 打开，打开后本会话一直可见')
 
   assert.equal(CATALOG_SOURCE_KIND, 'dsh-position-catalog')
 })
 
 test('an empty catalog still renders a usable block with the hint', () => {
   const text = renderCatalogText([])
-  assert.equal(text, '<available_tool_groups>\n用 mps_tool_status({open:"<组名>"}) 打开，打开后本会话一直可见\n</available_tool_groups>')
+  assert.equal(text, '<available_tool_groups>\n用 mps_tool_list({open:"<组名>"}) 打开，打开后本会话一直可见\n</available_tool_groups>')
 })
 
 /* --------------------------------------------------------------- nextLoaded */

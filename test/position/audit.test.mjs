@@ -25,7 +25,7 @@ test('the thresholds and exclusions are the documented ones', () => {
   assert.equal(SAMPLE_THRESHOLD, 1000)
   assert.equal(MORE_MAX_SHARE, 0.01)
   assert.equal(BASE_MIN_SHARE, 0.03)
-  assert.deepEqual(AUDIT_EXCLUDED, ['mps_pos_list', 'mps_tool_status', 'mps_tool_root', 'mps_tool_stats'])
+  assert.deepEqual(AUDIT_EXCLUDED, ['mps_pos_list', 'mps_tool_list', 'mps_tool_root', 'mps_tool_stats'])
 })
 
 test('shareOf is the raw ratio and 0 without a record', () => {
@@ -53,7 +53,7 @@ test('auditStats keeps only the requested position', () => {
 test('auditStats leaves the bookkeeping tools out of both numerator and denominator', () => {
   const runs = [
     { position: 'p1', tool: 'bash', count: 100 },
-    { position: 'p1', tool: 'mps_tool_status', count: 900 },
+    { position: 'p1', tool: 'mps_tool_list', count: 900 },
     { position: 'p1', tool: 'mps_tool_root', count: 400 },
   ]
   const stats = auditStats(runs, 'p1')

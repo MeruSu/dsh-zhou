@@ -1,5 +1,5 @@
 /**
- * `mps_pos_list` / `mps_tool_status` / `mps_tool_ban` / `mps_tool_stats` — the
+ * `mps_pos_list` / `mps_tool_list` / `mps_tool_ban` / `mps_tool_stats` — the
  * four management tools of a position sheet.
  *
  * Run with `node --test --experimental-test-isolation=none test/tools.test.mjs`
@@ -131,7 +131,7 @@ test('createTools 产出四个管理工具，各自的参数与输出 schema 都
   await withFixture({}, async (fx) => {
     assert.deepEqual(fx.tools.map((tool) => tool.name), [
       'mps_pos_list',
-      'mps_tool_status',
+      'mps_tool_list',
       'mps_tool_root',
       'mps_tool_stats',
     ])
@@ -146,7 +146,7 @@ test('createTools 产出四个管理工具，各自的参数与输出 schema 都
       assert.equal(typeof tool.execute, 'function')
     }
     assert.deepEqual(Object.keys(fx.byName.mps_pos_list.parameters.properties), [])
-    assert.deepEqual(Object.keys(fx.byName.mps_tool_status.parameters.properties).sort(), ['close', 'json', 'open', 'position'])
+    assert.deepEqual(Object.keys(fx.byName.mps_tool_list.parameters.properties).sort(), ['close', 'json', 'open', 'position'])
     assert.deepEqual(Object.keys(fx.byName.mps_tool_root.parameters.properties).sort(), ['mode', 'position', 'positions', 'rows'])
     assert.deepEqual(fx.byName.mps_tool_root.parameters.required, ['mode', 'rows'])
     assert.deepEqual(Object.keys(fx.byName.mps_tool_stats.parameters.properties), ['position'])
@@ -191,7 +191,7 @@ test('mps_pos_list：按职位 id 排序，描述里给出工具数、组数与 
 
 /* ---------------------------------------------------------------- status */
 
-test('mps_tool_status：四档全部打印，组折叠成「组名 + 缩进工具名」，散工具单独一行', async () => {
+test('mps_tool_list：四档全部打印，组折叠成「组名 + 缩进工具名」，散工具单独一行', async () => {
   await withFixture({
     positions: [position('prunus', [
       row('bash', 'base'),
@@ -203,7 +203,7 @@ test('mps_tool_status：四档全部打印，组折叠成「组名 + 缩进工�
     ], { label: '主职' })],
     bindings: { 's-1': 'prunus' },
   }, async (fx) => {
-    const value = await fx.byName.mps_tool_status.execute({}, fx.exec('s-1'))
+    const value = await fx.byName.mps_tool_list.execute({}, fx.exec('s-1'))
     assert.equal(value.ok, true)
     assert.equal(value.position, 'prunus')
     assert.equal(value.writing, false)
@@ -216,12 +216,12 @@ test('mps_tool_status：四档全部打印，组折叠成「组名 + 缩进工�
   })
 })
 
-test('mps_tool_status：空档打印「—」，不打印一段空白让人以为坏了', async () => {
+test('mps_tool_list：空档打印「—」，不打印一段空白让人以为坏了', async () => {
   await withFixture({
     positions: [position('solo', [row('bash', 'base')], { label: '单独' })],
     bindings: { 's-1': 'solo' },
   }, async (fx) => {
-    const value = await fx.byName.mps_tool_status.execute({}, fx.exec('s-1'))
+    const value = await fx.byName.mps_tool_list.execute({}, fx.exec('s-1'))
     assert.equal(value.summary, sheetText('职位 solo · 单独', [
       ['常驻工具', 1, ['  bash']],
       ['常驻组', 0, []],
@@ -231,20 +231,20 @@ test('mps_tool_status：空档打印「—」，不打印一段空白让人以�
   })
 })
 
-test('mps_tool_status：只读——positions.json 一个字节都不动', async () => {
+test('mps_tool_list：只读——positions.json 一个字节都不动', async () => {
   await withFixture({
     positions: [position('prunus', [row('bash', 'base'), row('grep', 'more', 'search-tools')])],
     bindings: { 's-1': 'prunus' },
   }, async (fx) => {
     const before = fx.text()
     const beforeMtime = statSync(fx.positionsFile).mtimeMs
-    await fx.byName.mps_tool_status.execute({}, fx.exec('s-1'))
+    await fx.byName.mps_tool_list.execute({}, fx.exec('s-1'))
     assert.equal(fx.text(), before)
     assert.equal(statSync(fx.positionsFile).mtimeMs, beforeMtime)
   })
 })
 
-test('mps_tool_status：返回的 base / groups / rows 与表一一对应', async () => {
+test('mps_tool_list：返回的 base / groups / rows 与表一一对应', async () => {
   await withFixture({
     positions: [position('prunus', [
       row('bash', 'base'),
@@ -255,7 +255,7 @@ test('mps_tool_status：返回的 base / groups / rows 与表一一对应', asyn
     ])],
     bindings: { 's-1': 'prunus' },
   }, async (fx) => {
-    const value = await fx.byName.mps_tool_status.execute({}, fx.exec('s-1'))
+    const value = await fx.byName.mps_tool_list.execute({}, fx.exec('s-1'))
     assert.deepEqual(value.base, ['bash'])
     assert.deepEqual(value.groups, [
       { group: 'fs-tools', tier: 'baseGroups', tools: ['write', 'edit'] },
@@ -273,46 +273,46 @@ test('mps_tool_status：返回的 base / groups / rows 与表一一对应', asyn
   })
 })
 
-test('mps_tool_status：会话没绑职位又没给 position 时明确拒绝', async () => {
+test('mps_tool_list：会话没绑职位又没给 position 时明确拒绝', async () => {
   await withFixture({
     positions: [position('prunus', [row('bash', 'base')])],
   }, async (fx) => {
-    const value = await fx.byName.mps_tool_status.execute({}, fx.exec('s-unbound'))
+    const value = await fx.byName.mps_tool_list.execute({}, fx.exec('s-unbound'))
     assert.equal(value.ok, false)
     assert.equal(value.summary, '当前会话没有绑定职位，请给出职位 id。')
   })
 })
 
-test('mps_tool_status：职位不存在时点名它，不给出空表', async () => {
+test('mps_tool_list：职位不存在时点名它，不给出空表', async () => {
   await withFixture({
     positions: [position('prunus', [row('bash', 'base')])],
     bindings: { 's-1': 'prunus' },
   }, async (fx) => {
-    const value = await fx.byName.mps_tool_status.execute({ position: 'nope' }, fx.exec('s-1'))
+    const value = await fx.byName.mps_tool_list.execute({ position: 'nope' }, fx.exec('s-1'))
     assert.equal(value.ok, false)
     assert.equal(value.summary, '没有这个职位：nope')
     assert.deepEqual(value.rows, [])
   })
 })
 
-test('mps_tool_status：空表要说「不限制任何工具」，别让人读成「没有工具」', async () => {
+test('mps_tool_list：空表要说「不限制任何工具」，别让人读成「没有工具」', async () => {
   await withFixture({
     positions: [position('temp', [])],
     bindings: { 's-1': 'temp' },
   }, async (fx) => {
-    const value = await fx.byName.mps_tool_status.execute({}, fx.exec('s-1'))
+    const value = await fx.byName.mps_tool_list.execute({}, fx.exec('s-1'))
     assert.equal(value.ok, true)
     assert.match(value.summary, /本卡未铺表：不限制任何工具/)
     assert.deepEqual(value.rows, [])
   })
 })
 
-test('mps_tool_status：open 作用在自己绑定的职位上，调到运行时并说「下一条消息生效」', async () => {
+test('mps_tool_list：open 作用在自己绑定的职位上，调到运行时并说「下一条消息生效」', async () => {
   await withFixture({
     positions: [position('prunus', [row('grep', 'more', 'search-tools')])],
     bindings: { 's-1': 'prunus' },
   }, async (fx) => {
-    const value = await fx.byName.mps_tool_status.execute({ open: 'search-tools' }, fx.exec('s-1'))
+    const value = await fx.byName.mps_tool_list.execute({ open: 'search-tools' }, fx.exec('s-1'))
     assert.equal(value.ok, true)
     assert.equal(value.writing, true)
     assert.match(value.summary, /已打开组 search-tools，下一条消息生效。/)
@@ -320,19 +320,19 @@ test('mps_tool_status：open 作用在自己绑定的职位上，调到运行时
   })
 })
 
-test('mps_tool_status：close 走 unload，同样只作用于自己的职位', async () => {
+test('mps_tool_list：close 走 unload，同样只作用于自己的职位', async () => {
   await withFixture({
     positions: [position('prunus', [row('grep', 'more', 'search-tools')])],
     bindings: { 's-1': 'prunus' },
   }, async (fx) => {
-    const value = await fx.byName.mps_tool_status.execute({ close: 'search-tools' }, fx.exec('s-1'))
+    const value = await fx.byName.mps_tool_list.execute({ close: 'search-tools' }, fx.exec('s-1'))
     assert.equal(value.writing, true)
     assert.match(value.summary, /已关闭组 search-tools，下一条消息生效。/)
     assert.deepEqual(fx.calls[0][1], { action: 'unload', group: 'search-tools' })
   })
 })
 
-test('mps_tool_status：open 指向别人的职位时只说明、不改任何东西', async () => {
+test('mps_tool_list：open 指向别人的职位时只说明、不改任何东西', async () => {
   await withFixture({
     positions: [
       position('prunus', [row('bash', 'base')]),
@@ -340,7 +340,7 @@ test('mps_tool_status：open 指向别人的职位时只说明、不改任何东
     ],
     bindings: { 's-1': 'prunus' },
   }, async (fx) => {
-    const value = await fx.byName.mps_tool_status.execute({ position: 'other', open: 'search-tools' }, fx.exec('s-1'))
+    const value = await fx.byName.mps_tool_list.execute({ position: 'other', open: 'search-tools' }, fx.exec('s-1'))
     assert.equal(value.ok, true)
     assert.equal(value.writing, false)
     assert.deepEqual(fx.calls, [])
@@ -348,13 +348,13 @@ test('mps_tool_status：open 指向别人的职位时只说明、不改任何东
   })
 })
 
-test('mps_tool_status：运行时没有 applyLoad 时如实说明没有改动', async () => {
+test('mps_tool_list：运行时没有 applyLoad 时如实说明没有改动', async () => {
   await withFixture({
     positions: [position('prunus', [row('grep', 'more', 'search-tools')])],
     bindings: { 's-1': 'prunus' },
     runtime: {},
   }, async (fx) => {
-    const value = await fx.byName.mps_tool_status.execute({ open: 'search-tools' }, fx.exec('s-1'))
+    const value = await fx.byName.mps_tool_list.execute({ open: 'search-tools' }, fx.exec('s-1'))
     assert.equal(value.writing, false)
     assert.match(value.summary, /运行时不可用，没有改动开闸状态。/)
   })
@@ -603,7 +603,7 @@ test('mps_tool_root：读不到工具清单时不校验工具名，但说出来'
   })
 })
 
-test('mps_tool_status({json:true}) 的 rows 能原样回写给 mps_tool_root，表不变', async () => {
+test('mps_tool_list({json:true}) 的 rows 能原样回写给 mps_tool_root，表不变', async () => {
   await withFixture({
     positions: [position('prunus', [
       row('read', 'base'),
@@ -614,14 +614,14 @@ test('mps_tool_status({json:true}) 的 rows 能原样回写给 mps_tool_root，�
     bindings: { 's-1': 'prunus' },
   }, async (fx) => {
     const before = fx.sheet('prunus')
-    const read = await fx.byName.mps_tool_status.execute({ json: true }, fx.exec('s-1'))
+    const read = await fx.byName.mps_tool_list.execute({ json: true }, fx.exec('s-1'))
     assert.deepEqual(read.rows, [
       { tool: 'read', tier: '常驻' },
       { tool: 'write', tier: '常驻组', group: 'fs' },
       { tool: 'grep', tier: '不常用组', group: 'search' },
       { tool: 'images', tier: '禁用' },
     ])
-    const printed = fx.byName.mps_tool_status.output.render({ json: true }, read)
+    const printed = fx.byName.mps_tool_list.output.render({ json: true }, read)
     assert.deepEqual(JSON.parse(printed[0].text), read.rows)
 
     const written = await fx.byName.mps_tool_root.execute({ mode: 'all', rows: read.rows }, fx.exec('s-1'))
@@ -672,13 +672,13 @@ test('mps_tool_stats：四个管理工具本身不进分子也不进分母', asy
       total: 1000,
       tools: [
         { tool: 'bash', count: 950, share: 0.95 },
-        { tool: 'mps_tool_status', count: 50, share: 0.05 },
+        { tool: 'mps_tool_list', count: 50, share: 0.05 },
       ],
     }))
     const value = await fx.byName.mps_tool_stats.execute({ position: 'prunus' }, fx.exec('s-1'))
     assert.equal(value.total, 950, '分母里也不能有管理工具')
     assert.deepEqual(value.stats, [{ tool: 'bash', count: 950, share: 1 }])
-    assert.doesNotMatch(value.summary, /mps_tool_status/)
+    assert.doesNotMatch(value.summary, /mps_tool_list/)
     assert.match(value.summary, /bash {2}950 {2}100%/)
   })
 })
@@ -729,7 +729,7 @@ test('mps_tool_stats：合计带管理工具时仍然合计，不退化成 0', a
       total: 1000,
       tools: [
         { tool: 'bash', count: 950, share: 0.95 },
-        { tool: 'mps_tool_status', count: 50, share: 0.05 },
+        { tool: 'mps_tool_list', count: 50, share: 0.05 },
       ],
     }))
     const value = await fx.byName.mps_tool_stats.execute({}, fx.exec('s-1'))
@@ -739,7 +739,7 @@ test('mps_tool_stats：合计带管理工具时仍然合计，不退化成 0', a
   })
 })
 
-test('mps_tool_status：组里有一行被禁用，整组算禁用档', async () => {
+test('mps_tool_list：组里有一行被禁用，整组算禁用档', async () => {
   await withFixture({
     positions: [position('prunus', [
       row('a', 'disabled', 'g'),
@@ -747,7 +747,7 @@ test('mps_tool_status：组里有一行被禁用，整组算禁用档', async ()
     ])],
     bindings: { 's-1': 'prunus' },
   }, async (fx) => {
-    const value = await fx.byName.mps_tool_status.execute({}, fx.exec('s-1'))
+    const value = await fx.byName.mps_tool_list.execute({}, fx.exec('s-1'))
     assert.equal(value.ok, true)
     assert.deepEqual(value.groups, [{ group: 'g', tier: 'disabled', tools: ['a', 'b'] }])
   })
@@ -984,7 +984,7 @@ test('mps_tool_root：status({json:true}) 的 rows 用 mode "row" 写回，表�
     bindings: { 's-1': 'prunus' },
   }, async (fx) => {
     const before = fx.sheet('prunus')
-    const status = await fx.byName.mps_tool_status.execute({ json: true }, fx.exec('s-1'))
+    const status = await fx.byName.mps_tool_list.execute({ json: true }, fx.exec('s-1'))
     const value = await fx.byName.mps_tool_root.execute({ mode: 'row', rows: status.rows }, fx.exec('s-1'))
     assert.equal(value.ok, true)
     assert.deepEqual(fx.sheet('prunus').map((entry) => [entry.tool, entry.tier, entry.group]),

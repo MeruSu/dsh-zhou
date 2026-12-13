@@ -92,7 +92,7 @@ test('the four tools are registered globally and only root carries a gate', () =
   withHome(host.dir, () => apply(host.ctx))
   rmSync(host.dir, { recursive: true, force: true })
 
-  assert.deepEqual(namesOf(host.registrations), ['mps_pos_list', 'mps_tool_root', 'mps_tool_stats', 'mps_tool_status'])
+  assert.deepEqual(namesOf(host.registrations).sort(), ['mps_pos_list', 'mps_tool_list', 'mps_tool_root', 'mps_tool_stats'])
   for (const entry of host.registrations) {
     if (entry.definition.name === 'mps_tool_root') assert.equal(typeof entry.options.when, 'function')
     else assert.deepEqual(entry.options, {}, 'the other three are visible everywhere')
