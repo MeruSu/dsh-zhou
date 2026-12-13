@@ -1,13 +1,13 @@
-// 1.2.7: the gate matrix, in one place.
+// 3.34.1: the gate matrix is gone on purpose.
 //
-// Before 1.2.7 the gates were spread over five helpers and three tests, so a
-// change to one tool's audience was invisible until a real Host showed the
-// consequence. This file states the whole surface: twelve tools for everyone, eight
-// more for the coordination presets, and `mps_expand` only for a branch.
+// Until 3.34.0 the mps_* family was split in three audiences: eleven tools for
+// every preset, eight more for the six 六官 presets, and `mps_expand` only for a
+// branch. That meant a Session on a built-in preset (standard / ptc / minimal)
+// got `unknown tool mps_memo` — the tool was never registered for it at all.
 //
-// 1.7.0: `mps_handover` lost its gate on purpose. Handing a project over is not
-// a coordination privilege — a worker that has to stop and pass the work on must
-// be able to do it itself, so it moved into the always-on set.
+// Now every preset registers the same nineteen tools. Who may act on whom is
+// decided inside each tool's execute (E_NOT_CHIEF, E_SETINFO_NOT_CHIEF, …), not
+// by hiding the tool. This file pins that down: one surface, one audience.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -50,78 +50,50 @@ const visible = (regs, preset) => regs
   .map((entry) => entry.name)
   .sort();
 
-const EVERYONE = ['mps_handover', 'mps_info', 'mps_keep', 'mps_list', 'mps_mail', 'mps_memo', 'mps_now', 'mps_send', 'mps_speak', 'mps_temp', 'mps_wait'];
-const COORDINATION = [
-  ...EVERYONE,
+const ALL = [
+  'mps_expand',
   'mps_find',
+  'mps_handover',
+  'mps_info',
+  'mps_keep',
+  'mps_list',
+  'mps_mail',
+  'mps_memo',
   'mps_new',
+  'mps_now',
   'mps_read',
   'mps_remove',
+  'mps_send',
   'mps_set_info',
   'mps_set_preset',
+  'mps_speak',
   'mps_task',
+  'mps_temp',
+  'mps_wait',
 ].sort();
 
-test('the six 六官 share the coordination surface: 18 tools, no expand', () => {
+test('every preset sees the same nineteen tools — no preset gate', () => {
   const regs = register();
-  assert.deepEqual(visible(regs, 'wisteria'), COORDINATION);
-  assert.deepEqual(visible(regs, 'prunus'), COORDINATION);
-  assert.equal(COORDINATION.length, 18);
-});
-
-test('every worker preset sees exactly the eleven always-on tools', () => {
-  const regs = register();
-  for (const preset of ['standard', 'cordis', 'temp', 'scholar', 'modeling', 'unknown']) {
-    assert.deepEqual(visible(regs, preset), EVERYONE, `${preset} must see only ${EVERYONE.join(', ')}`);
+  for (const preset of ['wisteria', 'prunus', 'temp', 'standard', 'cordis', 'scholar', 'modeling', 'unknown']) {
+    assert.deepEqual(visible(regs, preset), ALL, `${preset} must see every mps_* tool`);
   }
+  assert.equal(ALL.length, 19);
 });
 
-test('an unreadable preset is treated as a worker, never as a coordinator', () => {
+test('a Session with no readable preset still gets the whole surface', () => {
   const regs = register();
-  assert.deepEqual(visible(regs, ''), EVERYONE);
+  assert.deepEqual(visible(regs, ''), ALL);
   const noHeader = { agent: { id: 'agent-1', session: { header: {} } } };
-  const none = regs.filter((entry) => (typeof entry.when === 'function' ? entry.when(noHeader) : true)).map((e) => e.name).sort();
-  assert.deepEqual(none, EVERYONE, 'no preset must never unlock the coordination surface');
+  assert.deepEqual(visible(regs, undefined) ?? [], ALL);
+  const ungated = regs
+    .filter((entry) => (typeof entry.when === 'function' ? entry.when(noHeader) : true))
+    .map((entry) => entry.name)
+    .sort();
+  assert.deepEqual(ungated, ALL, 'no preset must never mean no tools');
 });
 
-test('mps_send is unconditional, even without any identity at all', () => {
+test('every tool is registered exactly once and none is left unregistered', () => {
   const regs = register();
-  const send = regs.find((entry) => entry.name === 'mps_send');
-  assert.ok(send, 'mps_send must be registered');
-  assert.equal(typeof send.when, 'function', 'the gate must be written down, not left absent');
-  assert.equal(send.when({}), true);
-  assert.equal(send.when(undefined), true);
-});
-
-test('mps_expand is the one branch-only tool', () => {
-  const regs = register({ isBranchSession: (id) => id === 'branch-1' });
-  const expand = regs.find((entry) => entry.name === 'mps_expand');
-  assert.ok(expand, 'mps_expand must be registered');
-  assert.equal(expand.when({ agent: { id: 'branch-1' } }), true);
-  assert.equal(expand.when(activation('wisteria')), false);
-  assert.equal(expand.when(activation('prunus')), false);
-  assert.equal(expand.when(activation('temp')), false);
-  assert.equal(expand.when({}), false);
-});
-
-test('every gated tool states its audience; handover, keep, temp, wait and speak are deliberately ungated', () => {
-  const regs = register({ isBranchSession: () => false });
   assert.equal(regs.length, 19);
-  for (const entry of regs) {
-    if (entry.name === 'mps_handover' || entry.name === 'mps_keep' || entry.name === 'mps_temp' || entry.name === 'mps_wait' || entry.name === 'mps_speak') {
-      // 1.7.0: handover is open to every preset. 3.1.0: so is keep — any Session
-      // may need to say "do not clean me up". 3.9.1: so is wait — any Session may
-      // need to watch another one instead of re-reading it turn after turn.
-// 3.21.0: so is speak — a Session that has something to say does not need
-// a privilege to say it.
-      assert.equal(entry.when, undefined, `${entry.name} is ungated and visible to every preset`);
-      continue;
-    }
-    assert.equal(typeof entry.when, 'function', `${entry.name} must state its audience`);
-  }
-  const reachable = new Set(regs.filter((entry) => (typeof entry.when === 'function' ? entry.when(activation('wisteria')) : true)).map((entry) => entry.name));
-  assert.deepEqual([...reachable].sort(), COORDINATION, 'a 六官 head must reach every coordination tool');
-  for (const preset of ['temp', 'standard']) {
-    assert.ok(visible(regs, preset).includes('mps_handover'), `${preset} must be able to hand over`);
-  }
+  assert.deepEqual(regs.map((entry) => entry.name).sort(), ALL);
 });

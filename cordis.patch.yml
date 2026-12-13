@@ -183,8 +183,6 @@
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: true
-          - id: mps-tools
-            name: dsh-zhou/chief
 
 - insert:
     - id: preset-wisteria
@@ -321,8 +319,6 @@
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: true
-          - id: mps-tools
-            name: dsh-zhou/chief
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
@@ -465,8 +461,6 @@
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: true
-          - id: mps-tools
-            name: dsh-zhou/chief
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
@@ -608,8 +602,6 @@
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: true
-          - id: mps-tools
-            name: dsh-zhou/chief
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
@@ -751,8 +743,6 @@
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: true
-          - id: mps-tools
-            name: dsh-zhou/chief
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
@@ -894,8 +884,6 @@
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: true
-          - id: mps-tools
-            name: dsh-zhou/chief
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
@@ -1039,8 +1027,6 @@
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: true
-          - id: mps-tools
-            name: dsh-zhou/chief
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
@@ -1147,6 +1133,12 @@
 # 职位（position）：每会话一张卡，决定工具面与人格；没绑定的会话按 Temp 临时卡跑。
 # 四个 mps_pos_* / mps_tool_* 工具全局注册；mps_tool_root 只在 Wisteria 主脑卡下出现（step 时判定）。
 # 浏览器半边是会话标题栏那颗职位胶囊（client.js，dsh-meru-usage 子模块里）。
+# mps_* 工具族对所有预设开放：一次全局注册，不再按预设各挂一份。
+# 预设块里的 persona 决定人格，与工具面无关；工具自身的权限检查仍在 execute 里。
+- insert:
+    - id: mps-tools
+      name: dsh-zhou/chief
+
 - insert:
     - id: position
       name: dsh-zhou/position

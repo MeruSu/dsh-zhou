@@ -177,51 +177,24 @@ test('the mps_* surface is exactly the 19 declared tools, and no chief_* survive
   assert.deepEqual(registered.filter((name) => name.startsWith('chief_')), [], 'no chief_* tool may be registered');
 });
 
-test('a 六官 head preset sees every coordination tool — 18 in total, expand excluded', () => {
+test('3.34.1: every preset sees all nineteen mps_* tools — the preset gate is gone', () => {
   const { bus } = makeBus();
   const { ctx, regs } = makeCtx();
   registerTools(ctx, bus);
-  const visible = visibleNames(regs, 'wisteria');
-  assert.equal(visible.length, 18, `a coordinator must see exactly 18 tools, got ${visible.length}`);
-  assert.deepEqual(visible, sort(COORDINATION_TOOLS));
+  for (const preset of ['wisteria', 'prunus', 'temp', 'dev', 'standard', 'unknown']) {
+    assert.equal(visibleNames(regs, preset).length, 19, `${preset} must see 19 tools`);
+    assert.deepEqual(visibleNames(regs, preset), sort(MPS_TOOLS));
+  }
 });
 
-test('every 六官 seat coordinates too, and may rename; expand stays branch-only', () => {
+test('3.34.1: mps_expand is visible everywhere too; its execute still refuses non-branches', () => {
   const { bus } = makeBus();
-  const { ctx, regs } = makeCtx();
-  registerTools(ctx, bus);
-  assert.deepEqual(visibleNames(regs, 'prunus'), sort(COORDINATION_TOOLS));
-});
-
-test('mps_expand shows up only for a Session that is a branch', () => {
-  const branchId = 'session-branch-1';
-  const { bus } = makeBus();
-  bus.isBranchSession = (id) => id === branchId;
   const { ctx, regs } = makeCtx();
   registerTools(ctx, bus);
   const entry = regs.find((row) => row.name === 'mps_expand');
   assert.ok(entry, 'mps_expand should be registered');
-  assert.equal(entry.when({ agent: { id: branchId } }), true);
-  assert.equal(entry.when(activation('chief')), false, 'a plain chief Session is not a branch');
-  assert.equal(entry.when({ agent: { id: 'x', session: { header: { agentPreset: 'chief' } } } }), false);
-  assert.equal(entry.when({}), false, 'no identity means no tool');
-});
-
-test('every other preset sees only the always-on set, busy or idle', () => {
-  // 2.2.0: `mps_send` is open to every preset again (it is how anyone answers or
-  // reports), while `mps_task` stays a coordination tool.
-  for (const replyWork of [false, true]) {
-    const { bus } = makeBus({ replyWork });
-    const { ctx, regs } = makeCtx();
-    registerTools(ctx, bus);
-    assert.deepEqual(visibleNames(regs, 'dev'), sort(EVERYONE_TOOLS), `dev, replyWork=${replyWork}`);
-    assert.deepEqual(visibleNames(regs, 'temp'), sort(EVERYONE_TOOLS), `temp, replyWork=${replyWork}`);
-    assert.deepEqual(
-      visibleNames(regs, 'dev').filter((name) => REPLY_TOOLS.includes(name)),
-      [],
-      'a worker must never see mps_task',
-    );
-  }
+  assert.equal(entry.when(activation('wisteria')), true);
+  assert.equal(entry.when({}), true);
 });
 
 test("lib/chief has no name: 'bus_ residue and exactly nineteen name: 'mps_ tools", () => {
@@ -307,7 +280,7 @@ test('3.10.0: mps_send carries just_ask, and the worker switch is gone', () => {
 });
 
 
-test('2026-12-01: the six 六官 presets carry the coordination surface, workers do not', () => {
+test('3.34.1: the coordination surface is no longer preset-gated — temp and standard see it too', () => {
   const { bus } = makeBus();
   const { ctx, regs } = makeCtx();
   registerTools(ctx, bus);
@@ -315,51 +288,24 @@ test('2026-12-01: the six 六官 presets carry the coordination surface, workers
     'mps_new', 'mps_read', 'mps_find',
     'mps_task', 'mps_set_info', 'mps_set_preset', 'mps_remove',
   ];
-  // 六个工作区负责人：加进来是为了「一个不能派活的头儿只是个头衔」。
-  for (const preset of ['wisteria', 'mutabilis', 'orchid', 'hydrangea', 'begonia', 'prunus']) {
+  for (const preset of ['wisteria', 'mutabilis', 'orchid', 'hydrangea', 'begonia', 'prunus', 'temp', 'standard', 'unknown']) {
     for (const name of coordination) {
       const entry = regs.find((row) => row.name === name);
       assert.ok(entry, `${name} 应该注册过`);
       assert.equal(entry.when(activation(preset)), true, `${preset} 应当拿到 ${name}`);
     }
   }
-  // 3.0.0：执行面的旧预设已经删块，改用仍存在的非协调预设 `temp` 当 worker 样本
-  // —— 换成 `temp` 而不是删断言，否则这道守卫就没人看着了。
-  for (const name of coordination) {
-    const entry = regs.find((row) => row.name === name);
-    assert.equal(entry.when(activation('temp')), false, `temp 不该拿到 ${name}`);
-    assert.equal(entry.when(activation('standard')), false, `standard 不该拿到 ${name}`);
-  }
-  // 认不出的预设必须当 worker 处理，绝不能被当成协调者。
-  for (const name of coordination) {
-    const entry = regs.find((row) => row.name === name);
-    assert.equal(entry.when(activation(undefined)), false, `未知预设不该拿到 ${name}`);
-  }
-  // `mps_set_info` 当时仍归 chief / maid；2026-12-02 另开了一个测试。
-  const setInfo = regs.find((row) => row.name === 'mps_set_info');
-  assert.equal(typeof setInfo.when, 'function', 'mps_set_info 有自己的门');
 });
 
-test('2026-12-02: the six 六官 heads may also re-point reporting lines (mps_set_info)', () => {
+test('3.34.1: mps_set_info is visible everywhere; only leaders may re-point reporting lines', () => {
   const { bus } = makeBus();
   const { ctx, regs } = makeCtx();
   registerTools(ctx, bus);
   const entry = regs.find((row) => row.name === 'mps_set_info');
   assert.ok(entry, 'mps_set_info 应该注册过');
-  // 工作区负责人要能给自己名下的会话指定 leader。
-  for (const preset of ['wisteria', 'mutabilis', 'orchid', 'hydrangea', 'begonia', 'prunus']) {
-    assert.equal(entry.when(activation(preset)), true, `${preset} 应当能改 leader`);
+  for (const preset of ['wisteria', 'mutabilis', 'orchid', 'hydrangea', 'begonia', 'prunus', 'temp', 'standard', undefined]) {
+    assert.equal(entry.when(activation(preset)), true, `${preset} 能看到工具`);
   }
-  // 3.0.0：chief / maid 的预设块已删，它们不再有特权（这道门不能为了历史名字留口子）。
-  assert.equal(entry.when(activation('chief')), false, 'chief 已删除，不该再有特权');
-  assert.equal(entry.when(activation('maid')), false, 'maid 已删除，不该再有特权');
-  // 执行面绝不能自己认领关系。
-  for (const preset of ['temp', 'standard', undefined]) {
-    assert.equal(entry.when(activation(preset)), false, `${preset} 不该能改 leader`);
-  }
-  // 这道门只放 leader，不能顺手把改名 / 改预设也带出去。
-  for (const name of ['mps_set_info', 'mps_set_preset', 'mps_remove']) {
-    const other = regs.find((row) => row.name === name);
-    assert.equal(other.when(activation('temp')), false, `temp 不该拿到 ${name}`);
-  }
+  // 谁能改，由 execute 里的 E_SETINFO_CALLER_NOT_ALLOWED 判定，不再靠 when。
 });
+

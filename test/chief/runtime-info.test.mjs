@@ -120,26 +120,25 @@ test('has reflects THIS step admission, not the wider registered view', () => {
   assert.equal(registered.has.mps_set_preset, true);
   assert.match(registered.note, /step admission was not available/);
 });
-test('a non-chief caller does not see set_preset or remove_subagent', async () => {
+test('3.34.1: a non-chief caller sees set_preset and remove too (gate removed)', async () => {
   const { ctx, regs } = makeCtx();
   registerTools(ctx, makeBus());
   const value = await runtimeTool(regs).execute({}, execFor('dev'));
-  assert.equal(value.has.mps_set_preset, false);
-  assert.equal(value.has.mps_remove, false);
+  assert.equal(value.has.mps_set_preset, true);
+  assert.equal(value.has.mps_remove, true);
   assert.equal(value.has.mps_list, true);
   assert.equal(value.has.mps_send, true);
   assert.equal(value.preset, 'dev');
   assert.equal(value.admission, 'step');
 });
 
-test('an unknown preset reads as empty and keeps the coordinator tools shut', async () => {
+test('3.34.1: an unknown preset reads as empty but still sees every tool', async () => {
   const { ctx, regs } = makeCtx();
   registerTools(ctx, makeBus());
   const value = await runtimeTool(regs).execute({}, { agent: { id: 'x' }, toolSet: {} });
   assert.equal(value.preset, '');
-  assert.equal(value.has.mps_set_preset, false);
-  assert.equal(value.has.mps_remove, false);
-  // send / list / now are open to every preset by design.
+  assert.equal(value.has.mps_set_preset, true);
+  assert.equal(value.has.mps_remove, true);
   assert.equal(value.has.mps_send, true);
   assert.equal(value.has.mps_list, true);
 });

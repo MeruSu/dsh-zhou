@@ -195,7 +195,7 @@ test('a busy target with no wait_seconds uses the deployment window, which is 30
   assert.equal(normalizeConfig({ sendWaitSeconds: 0 }).sendWaitSeconds, 0, 'while 0 is still the old behaviour');
 });
 
-test('temp can send, and it does not get the coordination tools', () => {
+test('3.34.1: temp can send, and it also gets the coordination tools', () => {
   const regs = [];
   const ctx = {
     tools: { register(definition, options) { regs.push({ name: definition.name, when: options?.when }); return () => {}; } },
@@ -204,13 +204,10 @@ test('temp can send, and it does not get the coordination tools', () => {
   };
   registerTools(ctx, { config: { deliveryTimeoutMs: 1000 }, hasReplyWork() { return false; }, async send() { return {}; } });
   const activation = (preset) => ({ agent: { id: 'agent-1', session: { header: { agentPreset: preset } } } });
-  for (const preset of ['temp']) {
-    const visible = regs.filter((entry) => (typeof entry.when === 'function' ? entry.when(activation(preset)) : true)).map((entry) => entry.name);
-    assert.ok(visible.includes('mps_send'), `${preset} must be able to send`);
-    // mps_handover is deliberately ungated since 1.7.0, so it is not in this list.
-    for (const gated of ['mps_new', 'mps_read', 'mps_remove', 'mps_set_preset', 'mps_task']) {
-      assert.equal(visible.includes(gated), false, `${preset} must not get ${gated}`);
-    }
+  const visible = regs.filter((entry) => (typeof entry.when === 'function' ? entry.when(activation('temp')) : true)).map((entry) => entry.name);
+  assert.ok(visible.includes('mps_send'), 'temp must be able to send');
+  for (const name of ['mps_new', 'mps_read', 'mps_remove', 'mps_set_preset', 'mps_task', 'mps_set_info']) {
+    assert.ok(visible.includes(name), `temp must see ${name} now that the gate is gone`);
   }
 });
 

@@ -32,6 +32,7 @@ import {
   bind,
   unbind,
   positionOfSession,
+  sessionsOfPosition,
   sessionOfPosition,
   assertOneToOne,
 } from '../../lib/position/store.js'
@@ -333,14 +334,20 @@ test('removePosition 对不存在的 id 什么也不做', () => {
 
 /* -------------------------------------------------------------------- 绑定 */
 
-test('bind 一对一：同一个职位不能绑两个会话，报错里两边都在', () => {
+test('bind 默认不限：同一个职位可以坐多个会话（六官共用）', () => {
   const once = bind(emptyPositions(), { sessionId: 's-1', positionId: 'winter-minister' })
-  assert.throws(
-    () => bind(once, { sessionId: 's-2', positionId: 'winter-minister' }),
-    /position "winter-minister" is already bound to session "s-1"/,
-  )
+  const shared = bind(once, { sessionId: 's-2', positionId: 'winter-minister' })
+  assert.deepEqual(shared.bindings, { 's-1': 'winter-minister', 's-2': 'winter-minister' })
+  assert.deepEqual(sessionsOfPosition(shared, 'winter-minister'), ['s-1', 's-2'])
 })
 
+test('bind 限一席时仍然拒绝第二个会话', () => {
+  const once = bind(emptyPositions(), { sessionId: 's-1', positionId: 'winter-minister' })
+  assert.throws(
+    () => bind(once, { sessionId: 's-2', positionId: 'winter-minister' }, { maxSessions: 1 }),
+    /position "winter-minister" already holds 1 session/,
+  )
+})
 test('bind 同一个会话改绑另一个职位会释放旧位（不发一号两贴）', () => {
   const once = bind(emptyPositions(), { sessionId: 's-1', positionId: 'winter-minister' })
   const moved = bind(once, { sessionId: 's-1', positionId: 'summer-minister' })

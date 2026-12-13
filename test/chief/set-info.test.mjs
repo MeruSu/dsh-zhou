@@ -91,23 +91,15 @@ const execFor = (id, preset) => ({
   },
 });
 
-test('the six 六官 get the tool; nobody else does', async () => {
+test('3.34.1: every preset gets mps_set_info; permission is enforced at execute', async () => {
   const { ctxFor } = makeHost();
   const entry = ctxFor('mps_set_info');
   assert.ok(entry, 'mps_set_info must be registered');
-  for (const preset of ['wisteria', 'mutabilis', 'orchid', 'hydrangea', 'begonia', 'prunus']) {
-    assert.equal(entry.when({ agent: { id: DEV, session: { header: { agentPreset: preset } } } }), true, preset);
-  }
-  for (const preset of ['chief', 'maid', 'captain', 'dev', 'clerk', 'temp', 'standard', 'cordis', 'modeling', 'scholar', undefined]) {
-    assert.equal(entry.when({ agent: { id: DEV, session: { header: { agentPreset: preset } } } }), false, String(preset));
+  for (const preset of ['wisteria', 'mutabilis', 'orchid', 'hydrangea', 'begonia', 'prunus', 'chief', 'dev', 'clerk', 'temp', 'standard', undefined]) {
+    assert.equal(entry.when({ agent: { id: DEV, session: { header: { agentPreset: preset } } } }), true, String(preset));
   }
 });
 
-// 2026-12-02: the `when:` gate and the handler disagreed. Widening only the
-// gate advertised the tool to the six and then refused every call at execute
-// time with E_SETINFO_CALLER_NOT_ALLOWED — worse than not offering it. The cost
-// was a wasted round trip from a real workspace head (prunus trying to become
-// the leader of a plugin Session). Gate and handler must be the same rule.
 test('a 六官 head can really execute it, not just see it', async () => {
   for (const preset of ['wisteria', 'mutabilis', 'orchid', 'hydrangea', 'begonia', 'prunus']) {
     const { core, tool } = makeHost();
@@ -197,9 +189,9 @@ test('an over-long description is refused and nothing is written', async () => {
   assert.equal(core.roster.entries.get(DEV).description, '');
 });
 
-test('a temp session cannot call it, and cannot reach another row', async () => {
+test('3.34.1: a temp session sees the tool but execute still refuses it', async () => {
   const { core, tool, ctxFor } = makeHost();
-  assert.equal(ctxFor('mps_set_info').when({ agent: { id: CLERK, session: { header: { agentPreset: 'temp' } } } }), false);
+  assert.equal(ctxFor('mps_set_info').when({ agent: { id: CLERK, session: { header: { agentPreset: 'temp' } } } }), true);
   const value = await tool('mps_set_info').execute({ sessionId: DEV, description: 'sneaky', dry_run: false }, execFor(CLERK, 'temp'));
   assert.equal(value.ok, false);
   assert.equal(value.code, 'E_SETINFO_CALLER_NOT_ALLOWED');

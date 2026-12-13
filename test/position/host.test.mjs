@@ -74,8 +74,8 @@ test('GET positions：列出全部职位，标出每个被谁占着，给出当�
     const board = boardOf(ws.readStore, 's-1')
     assert.equal(board.ok, true)
     assert.deepEqual(board.positions, [
-      { id: 'prunus', label: '开发席', description: '写代码的座位', boundTo: 's-1' },
-      { id: 'winter', label: '验收席', description: '', boundTo: 's-2' },
+      { id: 'prunus', label: '开发席', description: '写代码的座位', boundTo: 's-1', sessions: 1, shared: true },
+      { id: 'winter', label: '验收席', description: '', boundTo: 's-2', sessions: 1, shared: true },
     ])
     assert.deepEqual(board.current, { id: 'prunus', label: '开发席' })
   } finally { ws.close() }
@@ -109,23 +109,42 @@ test('GET positions：没有 name 的职位用 id 当标签', async () => {
   } finally { ws.close() }
 })
 
-test('POST bind：绑定成功，回执带 previous/current，rebound 为 null', async () => {
+test('POST bind：绑定成功，回执带 previous/current，默认共用且反弹为 null', async () => {
   const ws = workspace({ positions: twoPositions })
   try {
     const out = bindOf(ws.readStore, ws.saveBindings, { sessionId: 's-1', positionId: 'prunus' })
-    assert.deepEqual(out, { ok: true, previous: null, current: { id: 'prunus', label: '开发席' }, rebound: null })
+    assert.deepEqual(out, {
+      ok: true,
+      previous: null,
+      current: { id: 'prunus', label: '开发席' },
+      rebound: null,
+      shared: true,
+      sessions: 1,
+    })
     assert.deepEqual(ws.bindingsNow(), { 's-1': 'prunus' })
   } finally { ws.close() }
 })
 
-test('POST bind：抢别人正占着的职位 → 对方被解绑，rebound 报出对方会话', async () => {
+test('POST bind：默认共用 —— 第二个会话加入同一职位，不踢人', async () => {
   const ws = workspace({ positions: twoPositions, bindings: { 's-old': 'prunus', 's-1': 'winter' } })
   try {
     const out = bindOf(ws.readStore, ws.saveBindings, { sessionId: 's-1', positionId: 'prunus' })
     assert.equal(out.ok, true)
-    assert.equal(out.rebound, 's-old')
+    assert.equal(out.shared, true)
+    assert.equal(out.sessions, 2)
+    assert.equal(out.rebound, null)
     assert.equal(out.previous, 'winter', '改绑前的旧职位要报出来')
-    assert.deepEqual(ws.bindingsNow(), { 's-1': 'prunus' }, '对方那一行必须消失，一个职位只归一个会话')
+    assert.deepEqual(ws.bindingsNow(), { 's-old': 'prunus', 's-1': 'prunus' }, '两个会话共用一个职位')
+  } finally { ws.close() }
+})
+
+test('POST bind：限一席且座位已满 → 拒绝 E_POSITION_FULL，谁都不动', async () => {
+  const ws = workspace({ positions: twoPositions, bindings: { 's-old': 'prunus', 's-1': 'winter' } })
+  try {
+    const out = bindOf(ws.readStore, ws.saveBindings, { sessionId: 's-1', positionId: 'prunus' }, { maxSessions: 1 })
+    assert.equal(out.ok, false)
+    assert.equal(out.code, 'E_POSITION_FULL')
+    assert.deepEqual(ws.bindingsNow(), { 's-old': 'prunus', 's-1': 'winter' }, '拒绝时两边原样不动')
   } finally { ws.close() }
 })
 

@@ -1,3 +1,27 @@
+## 3.34.1 — 2026-12-13
+
+### 修：别的预设用不了 `mps_memo`（`unknown tool "mps_memo"`）
+
+- 根因：`dsh-zhou/chief` 只挂在七个自家预设的 `plugins` 里，内置预设（standard / ptc / minimal）根本没有这个插件，所以这些会话连 `mps_memo` 都没注册。
+- 改法：`mps-tools` 从七个预设块里撤掉，改成一条全局 `insert`，整个 profile 只挂一份。
+
+### 改：`mps_*` 不再按预设分门禁
+
+- 六个 `coordinatorOnly`、一个 `leaderManagerOnly`、一个 `branchOnly` 的 `when` 全部撤掉；现在每个预设都看到同样的 **19 个工具**（含 `mps_expand`）。
+- 谁能对谁动手改由每个工具的 `execute` 判定（`E_SETINFO_CALLER_NOT_ALLOWED`、`E_NOT_CHIEF` 等），藏工具这条路不再用。
+- 相应地 `test/chief/gates.test.mjs` 重写成「一套面、一个受众」；`chief.test.mjs`、`set-info.test.mjs`、`runtime-info.test.mjs`、`just-ask.test.mjs` 的旧门禁断言一并更新。
+
+### 改：一个职位可以坐多个会话
+
+- `lib/position/store.js`：新增 `sessionsOfPosition()`；`bind(state, {sessionId, positionId}, { maxSessions })` 默认 `Infinity`，超限才抛 `position "X" already holds N session(s)`。
+- `lib/position/host.js`：`bindOf()` 返回 `shared`（`limit > 1`）与 `sessions`（占用数）；满员回 `E_POSITION_FULL`；`boardOf()` 每项带 `sessions` / `shared`。
+- `lib/position/index.js`：新配置 `sharedSeats`（默认 `true` = 不限；`false` = 1；数字 = 上限）。
+- `client.js`：共用座位上不再弹「抢位确认」；提示改为「已加入「X」，现在 N 个会话共用」；选项后带「已有 N 个会话在用」。
+
+### 测试
+
+- `node run-shards.mjs 4` → **files=154 pass=154 bad=0**。
+
 ## 3.34.0 — 2026-12-13
 
 ### 新：`mps_tool_list({get})` —— 只领取指定的几个工具

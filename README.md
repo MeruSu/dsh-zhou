@@ -75,15 +75,15 @@
 
 **临时代理已删除（2.3.0，breaking）。** 2.2.0 的 `as_proxy`（更早挂在 `mps_report` 上）能把「发往某会话的消息暂时改投给我」，底层是花名册的 `leaderTemp`。2.3.0 把这条链路整条删掉：没有 `as_proxy`、没有 `leaderTemp`、也没有 `leader_proxy_not_maid`，`mps_send` 的汇报线只看 `createdBy`。旧的 `agent-roster.json` 里若还留着 `leaderTemp`，加载时忽略并丢掉该字段（不报错），层级按 `createdBy` 重新推。运行时改写汇报线的唯一手段是 `mps_set_info`（改 `createdBy` 本身）。
 | `mps_task` | 任务台账：谁在做什么、卡在哪、要谁批准；`where` 看位置、`group` 看分组、`context` 看某条消息前后 | 协调者（六官）；被派活的人在自己还欠着一条需求时也能看 |
-| `mps_new` | 开一个新会话：空白会话走 `mps_new({ message, ... })`，交接单分支走 `mps_new({ from })`；不写 `preset` 时用 `prunus`（3.26.0 起，不再落到 `standard`） | 协调者（六官） |
-| `mps_find` | 出处检索：谁做了什么、什么时候做的（`text` 正文 / `actions` 工具调用 / `both`），默认只看 7 天；`mentions`/`interrupted` 仍是卡内模式。**3.16.0 起默认走账本检索**：不再走宿主会话索引、默认窗 7 天、旧参数 `question` 等价 `mode:"text"` | 协调者（六官） |
-| `mps_read` | 读对方最近说了什么（只读，不打扰它）；`full` 能看到调用与思考，`mps_task action:"context"` 也能看上下文 | 协调者（六官） |
+| `mps_new` | 开一个新会话：空白会话走 `mps_new({ message, ... })`，交接单分支走 `mps_new({ from })`；不写 `preset` 时用 `prunus`（3.26.0 起，不再落到 `standard`） | 所有预设（执行时判权限） |
+| `mps_find` | 出处检索：谁做了什么、什么时候做的（`text` 正文 / `actions` 工具调用 / `both`），默认只看 7 天；`mentions`/`interrupted` 仍是卡内模式。**3.16.0 起默认走账本检索**：不再走宿主会话索引、默认窗 7 天、旧参数 `question` 等价 `mode:"text"` | 所有预设（执行时判权限） |
+| `mps_read` | 读对方最近说了什么（只读，不打扰它）；`full` 能看到调用与思考，`mps_task action:"context"` 也能看上下文 | 所有预设（执行时判权限） |
 | `mps_expand` | 按 `[evt a–b]` 指针取原始事件（交接单裁剪后回原文看） | 只有分支会话（`forkedFrom` 或交接单记录里对得上） |
 
 > **名字只有一个：标题，而且只有一处权威。** 花名册不存 `name` 也不存 `title`（1.4.0/1.4.1 依次退役，旧字段在载入时一次清掉，日志 `identity retired — removed name N, title M`）；显示与寻址一律现读会话标题：列表走宿主给自己的会话行，列表之外（任务视图、寻址回执）走 `storages/session_projcache/sessions/<id>.json` 的 `record.rows.title.val`，读不到就显示 `(未命名 <前8位>)`，绝不猜。`mps_list`、`mps_memo` 的头部、回执里显示的都是会话当前标题；给 `to` / `session` / `assignee` 传名字时，先按完整 sessionId 匹配，再按标题唯一子串匹配，歧义会报错并列出候选。
-| `mps_set_info` | 改会话的花名册行：`name`（标题，走宿主标题服务，冷会话报 NOT_LIVE 不唤醒）、`leader`（谁向谁汇报，`null` 清空成树根）、`description`（一句话职责，`''` 清除）、`positions`（职位，一个字符串）；当场落盘，`dry_run` 默认 `true` | **只有六官**（为什么标题不另设工具：`mps_rename` 已并入这里） |
-| `mps_set_preset` | 改正某个会话被记录的预设（只追加事件；当前这一轮不换 Agent，下次打开才生效） | 协调者（六官） |
-| `mps_remove` | 把一个子智能体从父对话里摘掉（原位中和 catalog，失败逐字节回滚） | 协调者（六官） |
+| `mps_set_info` | 改会话的花名册行：`name`（标题，走宿主标题服务，冷会话报 NOT_LIVE 不唤醒）、`leader`（谁向谁汇报，`null` 清空成树根）、`description`（一句话职责，`''` 清除）、`positions`（职位，一个字符串）；当场落盘，`dry_run` 默认 `true` | **所有预设可见**，只有六官能真的改（为什么标题不另设工具：`mps_rename` 已并入这里） |
+| `mps_set_preset` | 改正某个会话被记录的预设（只追加事件；当前这一轮不换 Agent，下次打开才生效） | 所有预设（执行时判权限） |
+| `mps_remove` | 把一个子智能体从父对话里摘掉（原位中和 catalog，失败逐字节回滚） | 所有预设（执行时判权限） |
 | `mps_keep` | 把一个会话从待清理表里拿掉：只出表，不删除不归档（不在表里不算错） | 所有预设 |
 | `mps_temp` | 把一个会话加进待清理表（`reason: manual`），`minutes` 可只对这一个会话改闲置阈值；幂等、不动会话本身 | 所有预设 |
 | `mps_now` | 要精确时间、跨日算时间时取一次（常规对话上下文里已有一行时间） | 所有预设 |

@@ -1447,7 +1447,14 @@ window.__ModuleLoader__.load({
       const label = positionText(item.label).trim()
       return label !== '' ? label : positionText(item.id).trim()
     }
-    const positionOptionHint = (item) => (item && typeof item === 'object' ? positionText(item.description).trim() : '')
+    const positionOptionHint = (item) => {
+      const base = item && typeof item === 'object' ? positionText(item.description).trim() : ''
+      const count = item && typeof item === 'object' ? Number(item.sessions) : 0
+      if (item && item.shared === true && Number.isFinite(count) && count > 1) {
+        return (base === '' ? '' : base + ' · ') + '已有 ' + count + ' 个会话在用'
+      }
+      return base
+    }
 
     /* 选中已绑在别的会话上的职位：先说清是谁的，再问要不要抢。 */
     const positionConfirmText = (item) => {
@@ -1469,6 +1476,13 @@ window.__ModuleLoader__.load({
       const name = positionOptionLabel(item)
       const stolen = positionText(out.rebound).trim()
       const unassigned = !item || item.id === null || item.id === undefined
+      if (out.shared === true && !unassigned) {
+        const count = Number.isFinite(Number(out.sessions)) ? Number(out.sessions) : 0
+        return {
+          kind: 'ok',
+          text: '已加入「' + name + '」' + (count > 1 ? '，现在 ' + count + ' 个会话共用这个职位' : '') + '，下次打开这个会话后生效。',
+        }
+      }
       const base = unassigned ? '已改为不分配，下次打开这个会话后生效。' : '已改绑到「' + name + '」，下次打开这个会话后生效。'
       return { kind: 'ok', text: stolen === '' ? base : base + '另一个会话已自动解绑。' }
     }
@@ -1499,6 +1513,9 @@ window.__ModuleLoader__.load({
           label: positionOptionLabel(item),
           hint: positionOptionHint(item),
           boundTo: positionText(item.boundTo).trim(),
+          // 多会话共用一个职位：shared 为真时不再确认，直接加入。
+          shared: item.shared === true,
+          sessions: Number.isFinite(Number(item.sessions)) ? Number(item.sessions) : 0,
           checked: unassigned ? current === null : (current !== null && current.id === item.id),
           item,
         }
@@ -1694,9 +1711,10 @@ window.__ModuleLoader__.load({
           .finally(() => setPending(false))
       }
 
-      /* 选别人正在用的职位不静默抢：面板先变成一个问题。 */
+      /* 共用职位（六官）不静默抢：直接加入；只有独占职位才先问。 */
       const choose = (item) => {
         if (pending) return
+        if (item && item.shared === true) { apply(item); return }
         const owner = positionText(item && item.boundTo).trim()
         if (owner !== '' && owner !== sessionId) { setConfirming(item); return }
         apply(item)
