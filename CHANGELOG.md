@@ -1,3 +1,9 @@
+## 3.34.5
+
+- 修复 3.34.4 的回归：all:true 的分派插错了位置（插到了 statusOf 之外，
+  并把 requested 用在了声明之前），导致 mps_pos_list / mps_tool_list 直接抛
+  "Cannot access requested before initialization"。现在只在 statusOf 解析出职位之后分派。
+- 测试 154 文件 154 通过。
 ## 3.34.4
 
 - `mps_tool_list` 新增 `all: true`：直接列注册表（名字 + 来源插件），并把
