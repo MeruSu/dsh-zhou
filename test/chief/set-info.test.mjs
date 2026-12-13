@@ -91,7 +91,7 @@ const execFor = (id, preset) => ({
   },
 });
 
-test('3.34.1: every preset gets mps_set_info; permission is enforced at execute', async () => {
+test('3.34.1: every preset gets mps_set_info, and the preset list no longer gates it', async () => {
   const { ctxFor } = makeHost();
   const entry = ctxFor('mps_set_info');
   assert.ok(entry, 'mps_set_info must be registered');
@@ -100,21 +100,30 @@ test('3.34.1: every preset gets mps_set_info; permission is enforced at execute'
   }
 });
 
-test('a 六官 head can really execute it, not just see it', async () => {
-  for (const preset of ['wisteria', 'mutabilis', 'orchid', 'hydrangea', 'begonia', 'prunus']) {
+test('3.34.7: every seat can really execute it — the 六官-only caller gate is gone', async () => {
+  // The gate this case used to pin listed the six 六官 and refused every other
+  // seat at execute time. 3.34.7 removed those presets and emptied the list, and
+  // an empty list means "not gated by preset", so the rehearsal passes anywhere.
+  for (const preset of ['standard', 'temp', 'dev', 'clerk', 'wisteria', 'prunus', undefined]) {
     const { core, tool } = makeHost();
     const value = await tool('mps_set_info').execute(
       { sessionId: DEV, leader: CHIEF, dry_run: true },
       execFor(DEV, preset),
     );
-    assert.notEqual(value.code, 'E_SETINFO_CALLER_NOT_ALLOWED', `${preset} must pass the caller check`);
-    assert.equal(value.dryRun, true, preset);
-    assert.equal(core.roster.entries.get(DEV).createdBy, CHIEF, `${preset}: a dry run writes nothing`);
+    assert.notEqual(value.code, 'E_SETINFO_CALLER_NOT_ALLOWED', `${String(preset)} must pass the caller check`);
+    assert.equal(value.dryRun, true, String(preset));
+    assert.equal(core.roster.entries.get(DEV).createdBy, CHIEF, `${String(preset)}: a dry run writes nothing`);
   }
-  // and a seat outside the list is still refused by the handler itself
-  const { tool } = makeHost();
-  const denied = await tool('mps_set_info').execute({ sessionId: DEV, description: 'x', dry_run: false }, execFor(DEV, 'temp'));
-  assert.equal(denied.code, 'E_SETINFO_CALLER_NOT_ALLOWED');
+  // A real write goes through as well, not just the rehearsal: a `temp` seat used
+  // to be refused outright, and a refusal would leave the description empty.
+  const { core, tool } = makeHost();
+  const written = await tool('mps_set_info').execute(
+    { sessionId: DEV, description: 'temp 席也能改', dry_run: false },
+    execFor(CLERK, 'temp'),
+  );
+  assert.equal(written.ok, true, `${written.code}: ${written.note}`);
+  assert.deepEqual(written.changed, ['description']);
+  assert.equal(core.roster.entries.get(DEV).description, 'temp 席也能改');
 });
 
 test('the old name is gone — there is no mps_set_leader any more', async () => {
@@ -189,13 +198,16 @@ test('an over-long description is refused and nothing is written', async () => {
   assert.equal(core.roster.entries.get(DEV).description, '');
 });
 
-test('3.34.1: a temp session sees the tool but execute still refuses it', async () => {
+test('3.34.7: a temp session sees the tool and can execute it — both halves of the gate agree', async () => {
+  // Before 3.34.7 this case pinned the opposite: advertised, then refused at
+  // execute time. With the preset list empty there is no seat to refuse, so the
+  // thing worth pinning is that the two halves still agree — no preset list can
+  // advertise a tool and then reject the same caller.
   const { core, tool, ctxFor } = makeHost();
   assert.equal(ctxFor('mps_set_info').when({ agent: { id: CLERK, session: { header: { agentPreset: 'temp' } } } }), true);
-  const value = await tool('mps_set_info').execute({ sessionId: DEV, description: 'sneaky', dry_run: false }, execFor(CLERK, 'temp'));
-  assert.equal(value.ok, false);
-  assert.equal(value.code, 'E_SETINFO_CALLER_NOT_ALLOWED');
-  assert.equal(core.roster.entries.get(DEV).description, '');
+  const value = await tool('mps_set_info').execute({ sessionId: DEV, description: 'allowed', dry_run: false }, execFor(CLERK, 'temp'));
+  assert.equal(value.ok, true, `${value.code}: ${value.note}`);
+  assert.equal(core.roster.entries.get(DEV).description, 'allowed');
 });
 
 test('leader edits reuse core.setLeader: self-lead, loop and unknown target are refused', async () => {

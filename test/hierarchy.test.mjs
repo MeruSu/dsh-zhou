@@ -105,7 +105,9 @@ function report(core, { from, level, to, message = 'status?' }) {
 
 test('rootLevel defaults to 3 and a level is rootLevel plus the ancestor depth', () => {
   assert.equal(DEFAULT_CONFIG.rootLevel, 3);
-  assert.deepEqual([...DEFAULT_CONFIG.mainBrainPresets], ['wisteria']);
+  // 3.34.7: the six 六官 presets left the bundle, so no shipped preset is a
+  // main-brain seat any more — the pointer decides, and the list is empty.
+  assert.deepEqual([...DEFAULT_CONFIG.mainBrainPresets], []);
   // 2.9.0: the listing shows everybody unless told otherwise; only the exact word
   // \\hierarchy\\ narrows it, so a typo fails open instead of hiding Sessions.
   assert.equal(DEFAULT_CONFIG.listVisibility, 'all');
@@ -124,7 +126,9 @@ test('rootLevel defaults to 3 and a level is rootLevel plus the ancestor depth',
   assert.equal(normalizeConfig({ rootLevel: 0 }).rootLevel, 3);
   assert.equal(normalizeConfig({ rootLevel: 5 }).rootLevel, 5);
   assert.deepEqual(normalizeConfig({ mainBrainPresets: [' a ', 'a', '', 3, 'b'] }).mainBrainPresets, ['a', 'b']);
-  assert.deepEqual(normalizeConfig({ mainBrainPresets: [] }).mainBrainPresets, ['wisteria']);
+  // 3.34.7: an empty list is a real answer ("no preset is a main brain"), not a
+  // hole to be filled with a shipped default.
+  assert.deepEqual(normalizeConfig({ mainBrainPresets: [] }).mainBrainPresets, []);
 });
 
 test('height is the walk from the tree root, not a preset property', () => {
@@ -471,8 +475,9 @@ test('the main brain comes from the configured preset list when no pointer exist
   const previousHome = process.env.DSH_HOME;
   process.env.DSH_HOME = join(previousHome, 'no-pointer');
   try {
-  // No pointer: created with the default config, so the pointer carries no
-  // decision and the preset list does.
+  // No pointer: the owner has explicitly listed `wisteria` as a candidate seat,
+  // so the preset list decides. The shipped list is empty since 3.34.7 — this
+  // case is now the "an owner opted in" path, not the out-of-the-box one.
   const plain = createChiefCore({
     ctx,
     config: { persistState: false, mainBrainPresets: ['wisteria'] },
@@ -482,12 +487,12 @@ test('the main brain comes from the configured preset list when no pointer exist
   plain.attach(ctx);
   plain.roster.upsert({ sessionId: 's-wist', title: 'wist', preset: 'wisteria', state: 'active' });
   plain.roster.upsert({ sessionId: 's-chief2', title: 'c2', preset: 'chief', state: 'active' });
-  // wisteria comes first in the list, so it wins over the chief row. A Session
-  // with no recorded author has no leader, so the report falls through to it.
+  // wisteria comes first in the configured list, so it wins over the chief row. A
+  // Session with no recorded author has no leader, so the report falls through to it.
   assert.equal((await plain.resolveDefaultRecipient('s-nobody')).sessionId, 's-wist');
 
-  // Nothing on duty: the refusal names the candidate presets. A third home keeps
-  // the pointer `plain` just wrote out of this core's way.
+  // Nothing on duty: the refusal names the candidate presets the caller configured.
+  // A third home keeps the pointer `plain` just wrote out of this core's way.
   process.env.DSH_HOME = join(previousHome, 'no-pointer-empty');
   const empty = createChiefCore({
     ctx: { sessionController: { async list() { return { items: [] }; } }, get() { return undefined; }, on() {} },

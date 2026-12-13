@@ -4,9 +4,9 @@
  * Cases:
  *   1. a Session with a leader sends upward, and the leader really receives it;
  *   2. a leaderless Session falls back to the `mainBrainId` pointer;
- *   3. with no pointer it falls back to the first unarchived chief row;
- *   4. with nothing at all it answers `leaderless_no_leader`, names the reachable
- *      Sessions it saw, and delivers nothing;
+ *   3. with no pointer it is refused: 3.34.7 emptied `mainBrainPresets` along
+ *      with the six 六官, so an on-duty `wisteria` row is no longer a fallback;
+ *   4. that refusal names the reachable Sessions it saw, and delivers nothing;
  *   5. resolving to the caller itself is `leaderless_self` (no self-send);
  *   6. an explicit `to` wins over the default and goes straight there;
  *   7. "self" is not a recipient value: it is refused outright;
@@ -121,7 +121,7 @@ test('2. a leaderless caller falls back to the main-brain pointer', async () => 
   assert.deepEqual(delivered.map((entry) => entry.sessionId), ['s-chief']);
 });
 
-test('3. an empty pointer falls back to the first wisteria row in the roster', async () => {
+test('3. an empty pointer no longer falls back to a wisteria row', async () => {
   const { core, delivered, send } = harness([row('s-chief', 'wisteria'), row('s-dev', 'prunus')], { mainBrainId: 's-ignored' });
   await core.rosterTouch({ sessionId: 's-chief', invoked: true });
   await core.rosterTouch({ sessionId: 's-dev', invoked: true });
@@ -129,10 +129,11 @@ test('3. an empty pointer falls back to the first wisteria row in the roster', a
   // model the state the fallback actually reads.
   core.config.mainBrainId = '';
   const value = await send().execute({ message: '汇报 3' }, execAs('s-dev', 'prunus'));
-  assert.equal(value.delivered, true);
-  assert.equal(value.sessionId, 's-chief');
-  assert.equal(value.resolved?.source, 'mainbrain');
-  assert.deepEqual(delivered.map((entry) => entry.sessionId), ['s-chief']);
+  // 3.34.7: with the preset list empty the wisteria row is not a candidate, and a
+  // refusal is the honest answer — never a silent retarget to a preset seat.
+  assert.equal(value.delivered, false);
+  assert.equal(value.code, 'leaderless_no_leader');
+  assert.deepEqual(delivered, [], 'nothing was delivered to the wisteria row');
 });
 
 test('4. a Session with no leader and no main brain gets a refusal naming candidates', async () => {

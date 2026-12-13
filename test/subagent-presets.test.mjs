@@ -15,34 +15,67 @@ import { fileURLToPath } from 'node:url';
  * future restructure fails loudly instead of silently matching nothing.
  *
  * 3.0.0 (2026-12-02) deleted the five legacy blocks (captain / dev / clerk /
- * maid / chief), so the document now carries seven presets — `temp` plus the
- * six 六官 — instead of twelve.
+ * maid / chief). 2026-12-14 deleted the six 六官 presets as well (wisteria /
+ * mutabilis / orchid / hydrangea / begonia / prunus): this package ships no
+ * preset roster of its own any more, and every session runs on a Host preset
+ * (cordis / standard / ptc / minimal). `preset-temp` is now the only preset
+ * block; the other eleven top-level inserts are host rows.
+ *
+ * One test died with the six blocks: the 2026-12-12 persona test (exactly one
+ * persona per 六官 block, literal prefix, runtime context kept) is gone rather
+ * than narrowed to `temp`, because `temp` deliberately ships `complete: true`
+ * and `includeRuntimeContext: false` — the exact opposite of what it pinned.
+ * Every test below still covers a block that exists.
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const file = path.join(here, '..', 'cordis.patch.yml');
 const text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 
-// 3.18.0 dropped temp-read: the stand-in is a plain `temp` Session locked to
-// read-only, so the roster is back to temp plus the six 六官.
-const ROSTER = ['begonia', 'hydrangea', 'mutabilis', 'orchid', 'prunus', 'temp', 'wisteria'];
+// 2026-12-14: 本包只剩 `temp` 一个预设。宿主的 cordis / standard / ptc / minimal
+// 不归本包定义，按设计也不会出现在这份文档里（见 subagent-preset-inheritance）。
+const PRESETS = ['temp'];
+
+// 宿主行：整个 profile 各挂一次，与预设无关。这张名单就是文档的形状 —— 多一行、
+// 少一行、改个名字都会红，失败信息里带上那个 id。
+const HOST_ROWS = [
+  'temp-archive', // 3.1.0 临时会话清扫器
+  'tool-watch', // 3.30.2 新工具观察
+  'speak-host', // 3.21.0 语音 Host 半边
+  'temp-queue-host', // 3.24.0 temp 胶囊的宿主真源
+  'meru-preset-gui', // 会话标题旁预设切换表单
+  'meru-graph', // 裸包名 row：伺服浏览器半边与 /meru-graph/*
+  'meru-usage-host',
+  'approval-host', // 3.27.0 提权审批
+  'achievement-host', // 0.9.0 每日 token 里程碑
+  'mps-tools', // 3.34.1 起全局，不再逐预设各挂一份
+  'position', // 3.32.0 职位
+];
 
 function blocks() {
   const parts = text.split('\n- insert:\n');
-  // Eighteen top-level inserts: seven preset blocks plus eleven host rows —
-  // temp-archive, the bare client row, usage, speech, preset-gui, temp-queue
-  // (3.24.0: /meru-temp/state|mark — the capsule asks the Host instead of
-  // trusting its own localStorage mirror), approval-host (3.27.0),
-  // achievement-host (0.9.0), tool-watch (3.30.2) and position (3.32.0).
-  // The bare row is named by the bare package specifier, which is what lets
-  // dsh-client-modules attach client.js, and its module is graph-host.js.
-  assert.equal(parts.length - 1, 18, 'the patch document has eighteen top-level inserts (seven presets plus eleven host rows: 3.34.1 made mps-tools global)');
-  return parts.slice(1).map((chunk) => {
-    const id = (chunk.match(/^ {4}- id: preset-([\w-]+)/m) ?? [])[1];
+  // Twelve top-level inserts: one preset block plus eleven host rows.
+  assert.equal(parts.length - 1, PRESETS.length + HOST_ROWS.length,
+    `the patch document has ${PRESETS.length + HOST_ROWS.length} top-level inserts `
+    + `(${PRESETS.length} preset, ${HOST_ROWS.length} host rows)`);
+  const parsed = parts.slice(1).map((chunk) => {
     // `preset-*` is the preset block namespace; a host row must never be read as
-    // a preset, so the id also has to be one of the seven roster presets.
-    return { preset: id !== undefined && ROSTER.includes(id) ? id : undefined, chunk };
+    // a preset, so a `preset-` id also has to be one of the shipped presets.
+    const id = (chunk.match(/^ {4}- id: ([\w-]+)/m) ?? [])[1];
+    const preset = id !== undefined && id.startsWith('preset-') ? id.slice('preset-'.length) : undefined;
+    return { id, preset, chunk };
   });
+  // Every insert is classified, so a new row fails here by name instead of
+  // quietly shifting the split.
+  for (const block of parsed) {
+    assert.ok(block.preset !== undefined ? PRESETS.includes(block.preset) : HOST_ROWS.includes(block.id),
+      `unexpected top-level insert: ${block.id}`);
+  }
+  assert.deepEqual(parsed.filter((block) => block.preset !== undefined).map((block) => block.preset).sort(),
+    [...PRESETS].sort(), 'every preset block is one of the shipped presets');
+  assert.deepEqual(parsed.filter((block) => block.preset === undefined).map((block) => block.id).sort(),
+    [...HOST_ROWS].sort(), 'every other insert is a known host row');
+  return parsed;
 }
 
 /** The `tool-subagent` entry (provider: spawn), not the fork one. */
@@ -86,7 +119,7 @@ test('the shipped delegating preset blocks each leave the subagent preset unset'
     assert.equal(scalar(entry, 'agentPreset'), undefined, `${preset}: agentPreset is omitted`);
     seen.add(preset);
   }
-  assert.deepEqual([...seen].sort(), ROSTER);
+  assert.deepEqual([...seen].sort(), [...PRESETS].sort());
 });
 
 test('3.18.0: temp is an ordinary preset again, so it may delegate', () => {
@@ -95,31 +128,12 @@ test('3.18.0: temp is an ordinary preset again, so it may delegate', () => {
   assert.equal(/@deepseek-ai\/dsh-tool-subagent/u.test(block.chunk), true, 'temp mounts tool-subagent like every other preset; the stand-in is locked by sandbox mode, not by having no tools');
 });
 
-test('3.0.0: none of the deleted legacy blocks comes back', () => {
-  for (const gone of ['captain', 'dev', 'clerk', 'maid', 'chief']) {
+// 3.0.0 删了五个历史块；2026-12-14 删了六官（用户决定：宿主已有 cordis / standard /
+// ptc / minimal，本包不再自带预设群）。删掉的块不许悄悄回来 —— 回来这一组的前提先变了。
+test('3.0.0 and 2026-12-14: none of the deleted preset blocks comes back', () => {
+  for (const gone of ['captain', 'dev', 'clerk', 'maid', 'chief',
+    'wisteria', 'mutabilis', 'orchid', 'hydrangea', 'begonia', 'prunus']) {
     assert.equal(parsed.some((block) => block.preset === gone), false, `preset-${gone} must stay deleted`);
-  }
-});
-
-// 2026-12-01 的决定是「六席刻意不带 persona —— 身份按需走 whoami，不做每轮常驻注入」；
-// 2026-12-12 用户逐席给了职位原话，改成六席各带一段。理由：职位级规矩（只负责什么、
-// 别说黑话）每轮都要在场，走 whoami 等于把同一段话每轮让 agent 自己念一遍，还多一次
-// 工具往返；而会变的东西（身份、上级、当前任务）仍然不进 persona，仍走 whoami。
-// 代价是六个席位每轮各多一小段常驻 token（约 40–250 token，见 CHANGELOG 3.30.0）。
-test('2026-12-12: the six officer blocks each ship exactly one persona that only states the job rule', () => {
-  for (const preset of ['wisteria', 'mutabilis', 'orchid', 'hydrangea', 'begonia', 'prunus']) {
-    const block = parsed.find((candidate) => candidate.preset === preset);
-    assert.ok(block, `a ${preset} block exists`);
-    const ids = [...block.chunk.matchAll(/^ {10}- id: ([\w-]+)$/gmu)].map((match) => match[1]);
-    assert.ok(ids.length > 0, `${preset}: the block lists plugins`);
-    assert.equal(ids.filter((id) => id === 'persona').length, 1, `${preset}: exactly one persona entry`);
-    assert.equal(ids[ids.length - 1], 'persona', `${preset}: persona is the last plugin`);
-    assert.match(block.chunk, /name: '@deepseek-ai\/dsh-persona'/u, `${preset}: persona plugin resolved`);
-    assert.equal(/^\s*complete: true$/mu.test(block.chunk), false,
-      `${preset}: persona must not replace the whole system prompt (only temp does that)`);
-    assert.equal(/includeRuntimeContext: false/u.test(block.chunk), false,
-      `${preset}: the officer presets keep the runtime context`);
-    assert.match(block.chunk, /prefix: \|-\n {16}\S/u, `${preset}: persona carries a literal prefix`);
   }
 });
 
@@ -131,14 +145,11 @@ test('every block leaves the subagent preset to inheritance and exposes no white
   }
 });
 
-test('no project-defined block pins models or enables model routing', () => {
-  // The verbatim kernel `preset-cordis` override appended for the UI-only
-  // ordering change is a copy of the shipped Web/Desktop preset; it keeps the
-  // kernel's model-selection flags. This invariant is about the presets this
-  // package defines, so only those blocks are scanned.
-  const projectOnly = text.split('# ── 1.7.0 内置预设只在界面隐藏')[0];
-  assert.ok(!/^\s*(agentOptions|modelSelection|modelDiscovery):/mu.test(projectOnly),
-    'project-defined preset blocks carry no agentOptions, modelSelection or modelDiscovery');
+test('no shipped block pins models or enables model routing', () => {
+  // 3.34.x 之前这条只扫「项目自己定义的那一段」，跳过文档尾部那份 `preset-cordis`
+  // 逐字副本；2026-12-14 起本包不再覆写任何宿主预设，所以整份文档都该干净。
+  assert.ok(!/^\s*(agentOptions|modelSelection|modelDiscovery):/mu.test(text),
+    'no shipped block carries agentOptions, modelSelection or modelDiscovery');
 });
 
 test('every tool-subagent entry still declares its provider and tool name', () => {

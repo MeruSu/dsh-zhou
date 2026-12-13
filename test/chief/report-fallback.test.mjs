@@ -12,11 +12,13 @@ import { isolateDshHome } from '../_helpers/temp-home.mjs';
 isolateDshHome();
 
 /**
- * The four-tier fallback of `#mainBrainTarget` (2026-11-30 ruling):
- *   1. the caller itself when it is chief → `leaderless_self`;
- *   2. `this.config.mainBrainId` (the `mainbrain.json` pointer);
- *   3. the first unarchived chief row in the roster;
- *   4. '' → `leaderless_no_leader`.
+ * The fallback chain behind `#mainBrainTarget`:
+ *   1. `this.config.mainBrainId` (the `mainbrain.json` pointer);
+ *   2. `mainBrainPresets` — an ordered list of preset names the OWNER configures.
+ *      It is empty out of the box since 3.34.7 (the six 六官 left the bundle), so
+ *      a fresh install contributes no candidate here at all;
+ *   3. '' → `leaderless_no_leader` (or `leaderless_self` when the caller itself
+ *      would have been the answer).
  *
  * Every case here asserts that delivery actually happened — `delivered` only
  * receives a message when the target Agent's `followup()` ran.
@@ -130,7 +132,7 @@ test('5. a leaderless report reaches the pointer even when the roster has no wis
   assert.deepEqual(delivered.map((entry) => entry.sessionId), ['s-main']);
 });
 
-test('6. an empty pointer falls back to the first wisteria row in the roster', async () => {
+test('6. an empty pointer leaves the roster’s wisteria row unused', async () => {
   const { core, delivered } = harness(
     [row('s-chief', 'wisteria'), row('s-dev', 'prunus')],
     { mainBrainId: 's-ignored' },
@@ -142,12 +144,16 @@ test('6. an empty pointer falls back to the first wisteria row in the roster', a
   // input can produce an empty pointer. The fallback reads `this.config.mainBrainId`
   // at call time, so clearing the field after construction models "pointer empty".
   core.config.mainBrainId = '';
+  // 3.34.7: this used to fall back to the first `wisteria` row. The six 六官 are no
+  // longer shipped and `mainBrainPresets` is empty, so the row is not a candidate.
   const result = await core.sendLeader({ message: '汇报 6', sender: { id: 's-dev' } });
-  assert.equal(result.target.sessionId, 's-chief');
-  assert.deepEqual(delivered.map((entry) => entry.sessionId), ['s-chief']);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'leaderless_no_leader');
+  assert.equal(result.target, null, 'no target was resolved, so there is nothing to name');
+  assert.deepEqual(delivered, [], 'the wisteria row received nothing');
 });
 
-test('7. an empty pointer and no wisteria row answer leaderless_no_leader', async () => {
+test('7. an empty pointer and an empty preset list answer leaderless_no_leader with candidates', async () => {
   const { core, delivered } = harness(
     [row('s-dev', 'prunus'), row('s-maid', 'orchid')],
     { mainBrainId: 's-ignored' },
@@ -161,6 +167,10 @@ test('7. an empty pointer and no wisteria row answer leaderless_no_leader', asyn
   assert.equal(result.ok, false);
   assert.equal(result.code, 'leaderless_no_leader');
   assert.match(result.note, /找不到主脑/u);
-  assert.match(result.note, /wisteria/u, 'the note names the preset list that was empty of on-duty rows');
+  // The note no longer promises a preset fallback; it hands the caller the two
+  // ways out instead — an explicit `to`, or writing the pointer.
+  assert.match(result.note, /mps_send/u, 'the note says how to pick a target');
+  assert.match(result.note, /mainbrain\.json/u, 'the note names the pointer it looked for');
+  assert.match(result.note, /s-maid/u, 'the note names the on-duty Sessions it saw');
   assert.deepEqual(delivered, []);
 });

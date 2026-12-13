@@ -32,22 +32,18 @@
 
 ### 预设一览
 
-| id | 显示名 | 代号 | 职责 |
-|---|---|---|---|
-| `temp` | Temp 临时模式 | — | 没有固定角色，手边有什么工具就用什么；一创建就进待清理表（3.1.0） |
-| `wisteria` | Wisteria 主脑 | 天官冢宰 | 判断、派活、验收，不自己写代码 |
-| `mutabilis` | Mutabilis 资产 | 地官司徒 | 仓库、归档、库存；侦察报回来的东西由它落库 |
-| `orchid` | Orchid 文职 | 春官宗伯 | 给人看的文档、汇报、方案与界面措辞 |
-| `hydrangea` | Hydrangea 侦察 | 夏官司马 | 定期巡视、盯外部来源、报情报；只报不取回 |
-| `begonia` | Begonia 审计 | 秋官司寇 | 独立复核、读源码核事实、找错、卡门 |
-| `prunus` | Prunus 开发 | 冬官司空 | 写代码、装插件、改配置；README 与技能文档也归它 |
+本包**只发一个预设**：
 
-> **3.0.0（breaking，2026-12-02）删掉了五个历史预设**：`chief`、`maid`、`captain`、`dev`、`clerk`。
-> 现在这个包只发 `temp` 与六官，`order` 从 10 起排（10–16），让宿主的 1–4 与自己留的历史空号都不撞车。旧会话若仍指向被删预设，
-> 打开它会停在 `agent-preset/not-found`（宿主找不到该预设就注册不出 Agent），
-> 需要把它改到仍存在的预设（`mps_set_preset`，或直接重开一个新会话）。
+| id | 显示名 | 职责 |
+|---|---|---|
+| `temp` | Temp 临时模式 | 没有固定角色，手边有什么工具就用什么；一创建就进待清理表（3.1.0） |
 
-> **3.26.0：本包不再碰宿主的预设。** 之前仓库里抄了一份内核的 `preset-cordis` 只为把 `order` 改到 99，内核一升级就得手工对齐；3.26.0 把那份拷贝整个删掉，宿主的四个预设（`standard` / `ptc` / `minimal` / `cordis`）原样保留、排序也归宿主。想藏或禁用它们，改宿主的 profile（本例把 `agent-preset-registry.default` 改成 `cordis`，并给三个内置预设加 `disabled: true`），不要改本包。`mps_new` 的兜底预设随之从 `standard` 改成 `prunus`。
+> **3.34.7（breaking）：六官预设全部删除。** `wisteria` / `mutabilis` / `orchid` / `hydrangea` / `begonia` / `prunus` 不再随包发布，角色改由**职位**
+> （`C:\Users\DELL\.dsh\dsh-zhou\position\positions.json`，界面上是会话标题旁那颗胶囊）承担——职位决定工具面，与预设无关。
+> 老会话若仍指向被删预设，打开会停在 `agent-preset/not-found`；用 `mps_set_preset` 改到 `standard` 或 `cordis` 即可（不会丢历史）。
+> 依赖预设名的门禁（协调类 `mps_*`、`mps_new` 的建议预设）随之取消：`mps_new` 的兜底预设改回 `standard`。
+
+> **3.26.0：本包不再碰宿主的预设。** 之前仓库里抄了一份内核的 `preset-cordis` 只为把 `order` 改到 99，内核一升级就得手工对齐；3.26.0 把那份拷贝整个删掉，宿主的四个预设（`standard` / `ptc` / `minimal` / `cordis`）原样保留、排序也归宿主。想藏或禁用它们，改宿主的 profile（本例把 `agent-preset-registry.default` 改成 `cordis`，并给三个内置预设加 `disabled: true`），不要改本包。`mps_new` 的兜底预设是 `standard`（3.34.7 之前短暂是 `prunus`）。
 
 ## 一、工具地图
 

@@ -1588,17 +1588,15 @@ window.__ModuleLoader__.load({
       }
     })()
 
-    /* 16 格网格上的一对互换弧线，左右各一个箭头；颜色随 currentColor。 */
-    const PositionSwapIcon = () => h('svg', {
+    /* 16 格网格上的人物半身像：上面一个头，下面一段双肩弧线；颜色随 currentColor。 */
+    const PositionPersonIcon = () => h('svg', {
       viewBox: '0 0 16 16', width: 16, height: 16,
       fill: 'none', stroke: 'currentColor',
       strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round',
       'aria-hidden': 'true',
     },
-      h('path', { key: 'a', d: 'M2.9 6.4 A5.2 5.2 0 0 1 12.3 5.2' }),
-      h('path', { key: 'b', d: 'M10.2 3.3 L12.5 5.3 L10.3 7.5' }),
-      h('path', { key: 'c', d: 'M13.1 9.6 A5.2 5.2 0 0 1 3.7 10.8' }),
-      h('path', { key: 'd', d: 'M5.8 8.5 L3.5 10.7 L5.7 12.9' }))
+      h('circle', { key: 'head', cx: 8, cy: 5.4, r: 2.6 }),
+      h('path', { key: 'shoulders', d: 'M2.9 13.4 C2.9 10.6 5.1 9.2 8 9.2 C10.9 9.2 13.1 10.6 13.1 13.4' }))
 
     const PositionSwitch = (props) => {
       const sessionId = positionSessionIdFromProps(props)
@@ -1780,7 +1778,7 @@ window.__ModuleLoader__.load({
             setOpen(true)
           },
         },
-          h('span', { className: 'mpsw-icon' }, h(PositionSwapIcon, null)),
+          h('span', { className: 'mpsw-icon' }, h(PositionPersonIcon, null)),
           h('span', { className: 'mpsw-label' }, positionChipLabel(shown))),
         panel,
         toastNode)

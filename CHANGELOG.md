@@ -1,3 +1,17 @@
+## 3.34.7
+
+**breaking：六官预设全部删除。** `wisteria` / `mutabilis` / `orchid` / `hydrangea` / `begonia` / `prunus`
+不再随包发布，`cordis.patch.yml` 从 18 个顶层 insert 降到 12 个，只余 `preset-temp`。角色改由职位（positions 卡片）承担。
+
+- 依赖预设名的门禁随之取消：`COORDINATOR_PRESETS` / `LEADER_MANAGER_PRESETS` 改为空数组（空 = 不门控），
+  「只有六官…」的拒绝文案改为「只有领导会话（leader）」。
+- `mainBrainPresets` 默认 `['wisteria']` → `[]`：主脑只认 `mainbrain.json` 指针或名册 `leader`，不再按预设名兜底；
+  无指针且无 leader 时 `mps_send` 返回 `leaderless_no_leader`。
+- `mps_new` 兜底预设 `prunus` → `standard`。
+- 会话标题旁的胶囊图标从「双弧互换」换成人像（头 + 双肩），代码里改名 `PositionPersonIcon`。
+
+**升级影响**：仍指向被删预设的老会话打开会停在 `agent-preset/not-found`，用 `mps_set_preset` 改到 `standard`/`cordis` 即可，历史不丢。
+测试 154 文件全绿（删除/改写与六官绑定的断言，其余用例逐条改到新语义）。
 ## 3.34.6
 
 - 修复 3.34.5 的 `all: true`：注册表读取器问的是 `ctx.schemas`，而工具拿到的是

@@ -3,8 +3,10 @@
  * explicit id/name. This file pins the two reserved words and their precedence:
  *
  *   1. `to:"leader"` with a leader delivers to that leader;
- *   2. `to:"leader"` without a leader follows the main-brain chain — pointer
- *      first, then the first wisteria row;
+ *   2. `to:"leader"` without a leader follows the main-brain chain — the
+ *      `mainbrain.json` pointer and nothing else. 3.34.7 removed the six 六官
+ *      presets and emptied `mainBrainPresets`, so a live `wisteria` row is no
+ *      longer a fallback: with no pointer the answer is `leaderless_no_leader`;
  *   3. `to:"latest"` after an inbound message goes back to its sender;
  *   4. `to:"latest"` after your own send goes to that receiver;
  *   5. `to:"latest"` with no recorded message falls back to the leader rule;
@@ -99,19 +101,22 @@ test('1. to:"leader" delivers to the caller’s leader', async () => {
   assert.deepEqual(delivered.map((entry) => entry.sessionId), ['s-chief']);
 });
 
-test('2. to:"leader" without a leader follows the pointer, then the wisteria row', async () => {
+test('2. to:"leader" without a leader follows the pointer, and only the pointer', async () => {
   const pointer = harness([row('s-chief', 'wisteria'), row('s-dev', 'prunus')], { mainBrainId: 's-chief' });
   const viaPointer = await pointer.send.execute({ to: 'leader', message: '汇报指针' }, execAs('s-dev', 'prunus'));
   assert.equal(viaPointer.sessionId, 's-chief');
   assert.equal(viaPointer.resolved?.source, 'mainbrain');
 
+  // 3.34.7: the preset list is empty by default, so an on-duty `wisteria` row no
+  // longer stands in for a main brain. Empty pointer → refusal, not a retarget.
   const roster = harness([row('s-chief', 'wisteria'), row('s-dev', 'prunus')], { mainBrainId: 's-ignored' });
   await roster.core.rosterTouch({ sessionId: 's-chief', invoked: true });
   await roster.core.rosterTouch({ sessionId: 's-dev', invoked: true });
   roster.core.config.mainBrainId = '';
   const viaRoster = await roster.send.execute({ to: 'leader', message: '汇报 chief 行' }, execAs('s-dev', 'prunus'));
-  assert.equal(viaRoster.sessionId, 's-chief');
-  assert.equal(viaRoster.resolved?.source, 'mainbrain');
+  assert.equal(viaRoster.delivered, false, 'a live wisteria row is no longer a main brain');
+  assert.equal(viaRoster.code, 'leaderless_no_leader');
+  assert.deepEqual(roster.delivered, [], 'nothing was delivered to the wisteria row');
 });
 
 test('3. to:"latest" after an inbound message goes back to its sender', async () => {

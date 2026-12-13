@@ -75,7 +75,11 @@ assert.match(coreText, /#currentPresetOf\(row\) \{[\s\S]*?resolveCurrentPreset\(
 // `mps_memo`'s header carries the six fields the user asked for and no preset; the two
 // remaining readers of the resolved preset are the listing and the preset writer.
 assert.match(coreText, /#currentPresetOf\(\{ row \}\)|presetOf\(activation\)|#currentPresetOf\(/, 'the preset resolver is still wired into core')
-assert.match(toolsText, /const coordinatorOnly = \(activation\) => COORDINATOR_PRESETS\.includes\(presetOf\(activation\)\);/u, 'the tool gates read the resolved preset')
+// 3.34.7: the six 六官 presets left the bundle, so both gates are empty lists and
+// their rule is "empty = not gated by preset". A non-empty list still compares
+// against the resolved preset, which is the wiring this case pins.
+assert.match(toolsText, /const coordinatorOnly = \(activation\) =>\s*COORDINATOR_PRESETS\.length === 0 \|\| COORDINATOR_PRESETS\.includes\(presetOf\(activation\)\);/u, 'the tool gates read the resolved preset, or are not gated while the list is empty')
+assert.match(toolsText, /const leaderManager = \(exec\) =>\s*LEADER_MANAGER_PRESETS\.length === 0 \|\| LEADER_MANAGER_PRESETS\.includes\(callerPresetOf\(exec\)\);/u, 'the execute-time gate follows the same empty-list rule')
 ok.push('list and set_preset both read the resolved preset')
 
 rmSync(root, { recursive: true, force: true })

@@ -7,10 +7,10 @@ import { DEFAULT_CONFIG, KIND_VALUES, normalizeConfig } from '../lib/chief/confi
  * Preset ids are Host-validated: an unknown id makes the Host throw
  * `agent-preset/not-found`.
  *
- * 3.0.0: this bundle patches `temp` plus the six 六官
- * (wisteria/mutabilis/orchid/hydrangea/begonia/prunus). The old
- * captain/dev/clerk/maid/chief blocks are gone, so a default that still named
- * one of them would spawn nothing at all.
+ * 3.0.0: this bundle patched `temp` plus the six 六官
+ * (wisteria/mutabilis/orchid/hydrangea/begonia/prunus). 3.34.7 shipped the six
+ * 六官 out of the bundle — `preset-temp` is the only preset block left — so a
+ * default that still named one of them would spawn nothing at all.
  */
 test('the auto-spawn worker preset is a preset this bundle actually ships', () => {
   assert.equal(DEFAULT_CONFIG.sendWaitSeconds, 30, '3.10.0: a busy target is waited for by default');
@@ -41,15 +41,18 @@ test('3.1.0: rootLevel is a number in 1..9, and anything else falls back to 3', 
   }
 });
 
-test('2.4.0: mainBrainPresets is an ordered, trimmed, deduped non-empty list', () => {
-  // 3.0.0: `chief` left with its preset block; `wisteria` is the shipped main brain.
-  assert.deepEqual([...DEFAULT_CONFIG.mainBrainPresets], ['wisteria']);
-  assert.deepEqual([...normalizeConfig({}).mainBrainPresets], ['wisteria']);
+test('2.4.0: mainBrainPresets is an ordered, trimmed, deduped list that may be empty', () => {
+  // 3.34.7: the six 六官 left the bundle, so the shipped default is an empty list:
+  // the main brain is whatever mainbrain.json points at, never a preset name.
+  assert.deepEqual([...DEFAULT_CONFIG.mainBrainPresets], []);
+  assert.deepEqual([...normalizeConfig({}).mainBrainPresets], []);
   // Dedupe/trim still works on whatever the owner configures.
-  assert.deepEqual([...normalizeConfig({ mainBrainPresets: [' prunus ', 'orchid', 'prunus', ''] }).mainBrainPresets], ['prunus', 'orchid']);
-  // An empty or unusable value falls back to the shipped order rather than leaving nobody in charge.
-  for (const bad of [[], [''], ['   '], 'wisteria']) {
-    assert.deepEqual([...normalizeConfig({ mainBrainPresets: bad }).mainBrainPresets], ['wisteria'], String(bad));
+  assert.deepEqual([...normalizeConfig({ mainBrainPresets: [' wisteria ', 'orchid', 'wisteria', ''] }).mainBrainPresets], ['wisteria', 'orchid']);
+  // 3.34.7: an empty or unusable value stays empty instead of falling back to a
+  // shipped preset — "nobody by preset" is a legitimate configuration, and the
+  // refusal at report time is the honest answer for it.
+  for (const bad of [[], [''], ['   '], 'wisteria', 0, null]) {
+    assert.deepEqual([...normalizeConfig({ mainBrainPresets: bad }).mainBrainPresets], [], String(bad));
   }
   assert.equal(normalizeConfig({ mainBrainPresets: Array.from({ length: 40 }, (_, i) => `p${i}`) }).mainBrainPresets.length, 16);
 });
