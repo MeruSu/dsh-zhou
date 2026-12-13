@@ -120,21 +120,23 @@ test('the session id comes from whichever prop the slot supplies', () => {
    actually mounts. mountSeats() is a separate shell that never renders, so a
    registration placed there looks correct and shows nothing.
 
-   The seat itself has to be one the Host renders: the live slot tree reports
-   `dsh-zhou-preset-switch` on conversation.session.header.utilities as inactive,
-   while `agent-preset` on header.actions is active — hence the takeover of that
-   cell instead of a neighbour slot. */
-test('the preset capsule replaces the kernel preset cell inside __usageShell', () => {
+   header.actions under OUR OWN id is the one seat proven to activate: the live slot
+   tree reports `dsh-zhou-position-switch` active there, while both earlier attempts
+   stayed inactive (the utilities seat, and taking over the kernel's `agent-preset`
+   cell). The kernel cell is therefore left alone, so a missing capsule now points at
+   the component rather than the seat. */
+test('the preset capsule takes its own cell on header.actions', () => {
   const source = readFileSync(join(root, 'client.js'), 'utf8')
   const shellStart = source.indexOf('function __usageShell')
   const shellEnd = source.indexOf('const __usageExports')
   assert.ok(shellStart > 0 && shellEnd > shellStart, 'the usage shell is where it should be')
   const shell = source.slice(shellStart, shellEnd)
   assert.ok(
-    shell.includes("place('conversation.session.header.actions', 'agent-preset', -10, PresetSwitch)"),
-    'the active header cell is taken over through the shell\'s place() helper',
+    shell.includes("place('conversation.session.header.actions', 'dsh-zhou-preset-switch', 0, PresetSwitch)"),
+    'the capsule is registered on the active header seat through the shell\'s place() helper',
   )
   assert.ok(!shell.includes('conversation.session.header.utilities'), 'nothing is registered on the inactive utilities seat')
-  assert.equal(source.split("'agent-preset', -10, PresetSwitch").length - 1, 1, 'registered exactly once')
+  assert.ok(!shell.includes("'agent-preset', -10, PresetSwitch"), 'the kernel preset cell is no longer taken over')
+  assert.equal(source.split("'dsh-zhou-preset-switch', 0, PresetSwitch").length - 1, 1, 'registered exactly once')
   assert.doesNotMatch(source, /slots\.register\(\{[^}]*PresetSwitch/su, 'no raw slots.register for this seat')
 })

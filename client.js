@@ -2113,13 +2113,14 @@ window.__ModuleLoader__.load({
         }
       }
       place('conversation.session.header.actions', 'dsh-zhou-position-switch', 10, PositionSwitch)
-      /* The preset capsule takes over the kernel's own preset cell on header.actions.
-         The utilities seat looks like the natural neighbour, but in the shipped Host
-         the entry registered there never becomes active (the live slot tree reports
-         `dsh-zhou-preset-switch` inactive while `agent-preset` next door is active),
-         so the capsule stayed invisible. Reusing the shipped id puts ours in that
-         cell — the catalog documents that as a replace, not a second button. */
-      place('conversation.session.header.actions', 'agent-preset', -10, PresetSwitch)
+      /* The preset capsule sits on header.actions under our own id — the one seat
+         where a Meru registration is proven to activate (`dsh-zhou-position-switch`
+         next door reports active in the live slot tree). Two earlier attempts
+         stayed invisible: the utilities seat never activates, and taking over the
+         kernel's `agent-preset` cell left that cell inactive instead of rendering
+         ours. With the kernel's cell left alone, a missing capsule can only mean
+         the component itself, not the seat. */
+      place('conversation.session.header.actions', 'dsh-zhou-preset-switch', 0, PresetSwitch)
       place('conversation.hero.frame', 'dsh-meru-usage-hero-heatmap', 10, withUi(HeroFrame))
       /* ---------- 今日 token：把侧栏用户名那一行显示成「名字（xx token）」 ---------- */
       const diagToday = (stage, extra) => {
