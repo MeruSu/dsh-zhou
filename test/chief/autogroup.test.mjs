@@ -64,7 +64,7 @@ test('low-frequency families are the only ones deep enough for 不常用组', ()
   assert.equal(isLowFrequency('ego_click'), false)
 })
 
-test('rows get the second layer by default, 不常用组 only for a low-frequency family', () => {
+test('an explicit base row with no group is left alone, 不常用组 only for a low-frequency family', () => {
   const schemas = [{ name: 'mst_cut_check' }, { name: 'mps_send' }, { name: 'read' }]
   const { groups } = autoAssignGroups(schemas, [])
   const state = {
@@ -82,11 +82,20 @@ test('rows get the second layer by default, 不常用组 only for a low-frequenc
   }
   const { state: next } = remapUngroupedBaseRows(state, groups)
   const byTool = Object.fromEntries(next.positions.prunus.table.map((row) => [row.tool, row]))
-  assert.equal(byTool.mst_cut_check.tier, 'more')
-  assert.equal(byTool.mps_send.tier, 'baseGroups')
-  assert.equal(byTool.read.tier, 'baseGroups')
+  assert.equal(byTool.mst_cut_check.tier, 'base', 'a hand-written base row is intent, not something to rewrite')
+  assert.equal(byTool.mps_send.tier, 'base')
+  assert.equal(byTool.read.tier, 'base')
   assert.equal(byTool.mps_pos_list.tier, 'base', 'management tools stay resident')
   assert.equal(state.positions.prunus.table[0].tier, 'base', 'the input is not mutated')
+})
+
+test('a base row that already carries a group still moves down to the second layer', () => {
+  const schemas = [{ name: 'mps_send' }]
+  const { groups } = autoAssignGroups(schemas, [])
+  const owner = ownerGroupFor({ name: 'mps_send' }, groups)
+  const state = { positions: { prunus: { id: 'prunus', table: [{ tool: 'mps_send', tier: 'base', group: owner.id }] } } }
+  const { state: next } = remapUngroupedBaseRows(state, groups)
+  assert.equal(next.positions.prunus.table[0].tier, 'baseGroups', 'a group-owned row is a group decision, not residency')
 })
 
 test('a row filed too deep by 3.32.11 is lifted back to 常驻组', () => {

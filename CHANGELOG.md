@@ -1,3 +1,10 @@
+## 3.34.2
+
+- 修复：`remapUngroupedBaseRows` 不再重排「显式写成 base 且没有归属组」的行。
+  原先它会按 `semver` 把这类行一律降成 `baseGroups`/`more`，导致除四件管理工具外
+  任何工具都无法常驻；现在这类行被视为「有意常驻」，原样保留。
+- 测试：`test/chief/autogroup.test.mjs` 的主用例改为「显式 base 行不动」，并新增一条
+  「base 行带组仍下沉到第二层」。全套 154 文件 154 通过。
 ## 3.34.1 — 2026-12-13
 
 ### 修：别的预设用不了 `mps_memo`（`unknown tool "mps_memo"`）
