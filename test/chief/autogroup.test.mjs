@@ -108,21 +108,12 @@ test('a row filed too deep by 3.32.11 is lifted back to 常驻组', () => {
   assert.equal(moved.length, 1)
 })
 
-test('rows whose tool is no longer registered are dropped', () => {
-  const { groups } = autoAssignGroups([{ name: 'mps_send' }], [])
-  const state = {
-    positions: {
-      prunus: {
-        id: 'prunus',
-        table: [{ tool: 'mps_send', tier: 'base', group: '' }, { tool: 'gone_tool', tier: 'base', group: '' }],
-      },
-    },
-  }
-  const { state: next, dropped } = remapUngroupedBaseRows(state, groups, { registered: new Set(['mps_send']) })
-  assert.deepEqual(dropped, ['prunus/gone_tool'])
-  assert.deepEqual(next.positions.prunus.table.map((row) => row.tool), ['mps_send'])
+test('a row whose tool is not in the registry is kept, not dropped', () => {
+  const state = { positions: { prunus: { id: 'prunus', table: [{ tool: 'mcp__merumem__list_projects', tier: 'more', group: 'global-group-9' }] } } }
+  const { state: next, keptUnknown } = remapUngroupedBaseRows(state, [], { registered: new Set() })
+  assert.equal(next.positions.prunus.table.length, 1, 'MCP 晚一点也不该删行')
+  assert.deepEqual(keptUnknown, ['prunus/mcp__merumem__list_projects'])
 })
-
 test('a disabled row keeps its tier; only the group is refreshed', () => {
   const { groups } = autoAssignGroups([{ name: 'mps_send' }], [])
   const owner = ownerGroupFor({ name: 'mps_send' }, groups)

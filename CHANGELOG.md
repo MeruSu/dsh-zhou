@@ -1,3 +1,8 @@
+## 3.34.3
+
+- 修复：`remapUngroupedBaseRows` 不再删除「此刻不在注册表里」的工具行。
+  MCP 服务端晚几秒才连上，启动早期的一次对账会把那 20 行 `mcp__merumem__*` 整行删掉，
+  且不会补回；现在改为原样保留，并把这些名字列进 `keptUnknown`。
 ## 3.34.2
 
 - 修复：`remapUngroupedBaseRows` 不再重排「显式写成 base 且没有归属组」的行。
