@@ -131,34 +131,28 @@ test('the first row is 不分配 and its value is null', () => {
   assert.match(api.POSITION_UNASSIGNED.label, /不分配/u)
 })
 
-test('the form lists 不分配 first, then every position with its second line', () => {
+test('the form lists every position with its second line and no 不分配 row', () => {
   const first = { id: 'p1', label: '写测试的', description: '只写测试，不改代码', boundTo: 'session-other' }
   const second = { id: 'p2', label: '整组守门的', description: '' }
   const rows = api.positionFormRows({ positions: [first, second], current: { id: 'p1', label: '写测试的' } })
-  assert.equal(rows.length, 3)
-  assert.equal(rows[0].id, null)
-  assert.match(rows[0].label, /不分配/u)
-  assert.equal(rows[0].checked, false, 'a bound session does not tick the unassigned row')
-  assert.equal(rows[1].id, 'p1')
-  assert.equal(rows[1].label, '写测试的')
-  assert.equal(rows[1].hint, '只写测试，不改代码')
-  assert.equal(rows[1].boundTo, 'session-other')
-  assert.equal(rows[1].checked, true)
-  assert.equal(rows[1].item, first, 'the row keeps the object the server sent')
-  assert.equal(rows[2].hint, '', 'no description means no second line')
-  assert.equal(rows[2].checked, false)
+  assert.equal(rows.length, 2, 'the menu carries the real positions only')
+  assert.equal(rows[0].id, 'p1')
+  assert.equal(rows[0].label, '写测试的')
+  assert.equal(rows[0].hint, '只写测试，不改代码')
+  assert.equal(rows[0].boundTo, 'session-other')
+  assert.equal(rows[0].checked, true)
+  assert.equal(rows[0].item, first, 'the row keeps the object the server sent')
+  assert.equal(rows[1].hint, '', 'no description means no second line')
+  assert.equal(rows[1].checked, false)
+  assert.ok(!rows.some((row) => row.id === null), 'no unassign row is offered any more')
 })
 
-test('with nothing bound the unassigned row is the ticked one', () => {
+test('with nothing bound no row is ticked, and an empty board is empty', () => {
   const rows = api.positionFormRows({ positions: [{ id: 'p1', label: '写测试的' }], current: null })
-  assert.equal(rows[0].checked, true)
-  assert.equal(rows[1].checked, false)
-  const empty = api.positionFormRows({ positions: [], current: null })
-  assert.equal(empty.length, 1)
-  assert.equal(empty[0].checked, true)
-  const bare = api.positionFormRows(null)
-  assert.equal(bare.length, 1)
-  assert.equal(bare[0].id, null)
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].checked, false, 'a session running on the preset default ticks nothing')
+  assert.equal(api.positionFormRows({ positions: [], current: null }).length, 0)
+  assert.equal(api.positionFormRows(null).length, 0)
 })
 
 test('a position held elsewhere asks first and names the holder', () => {

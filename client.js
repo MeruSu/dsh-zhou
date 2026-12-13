@@ -992,6 +992,11 @@ window.__ModuleLoader__.load({
     const module = { exports: {} }
     const React = require('react')
     const h = React.createElement
+    /* 这个壳里的老代码用的是 `e(...)`，而 `e` 只在外层的 apply() 里声明过 —— 那是另
+       一个作用域，这里拿不到。3.32.0 把换预设胶囊搬进来时带着 `e`，渲染便直接抛
+       ReferenceError，宿主把这一格记成 active:false：座位上有条目，页面上没有东西。
+       同一个函数，给本作用域一个名字。 */
+    const e = React.createElement
 
     /* ---------- 数字口径：只统计 token ---------- */
 
@@ -1468,7 +1473,8 @@ window.__ModuleLoader__.load({
       return { kind: 'ok', text: stolen === '' ? base : base + '另一个会话已自动解绑。' }
     }
 
-    /* 第一行固定是「不分配」，值为 null 的 positionId 就是解绑。 */
+    /* 第一行固定是「不分配」，值为 null 的 positionId 就是解绑。
+       2026-12-13 起菜单不再列出这一行（用户要求），写路径仍接受 null，解绑能力没丢。 */
     const POSITION_UNASSIGNED = Object.freeze({ id: null, label: '不分配（用预设默认）' })
       /* 运行时给未绑定会话用的那张卡，见 lib/position/cards.js 的 TEMP_CARD_ID。 */
       const POSITION_TEMP_ID = 'temp'
@@ -1481,12 +1487,12 @@ window.__ModuleLoader__.load({
         board && board.current && typeof board.current === 'object' ? board.current : POSITION_TEMP_FALLBACK
       )
 
-    /* 表单一共几行、每行两行字、哪一行打勾。第一行永远是「不分配」，
-       所以「当前没绑定」时它自己是打勾的那一行。 */
+    /* 表单一共几行、每行两行字、哪一行打勾。菜单里只有真实的职位卡；
+       「不分配」那一行按用户要求去掉了（2026-12-13），写路径仍接受 null。 */
     const positionFormRows = (board) => {
       const current = board && board.current && typeof board.current === 'object' ? board.current : null
       const positions = board && Array.isArray(board.positions) ? board.positions : []
-      return [POSITION_UNASSIGNED].concat(positions).map((item) => {
+      return positions.map((item) => {
         const unassigned = item.id === null || item.id === undefined
         return {
           id: unassigned ? null : positionText(item.id),
@@ -1724,7 +1730,7 @@ window.__ModuleLoader__.load({
         style: anchor ? { left: anchor.left + 'px', top: anchor.top + 'px' } : undefined,
       },
         confirmBody || (rows.length > 0 ? rows : h('div', { className: 'mpsw-note' }, '没有可选的职位')),
-        h('div', { className: 'mpsw-foot' }, '换完要重新打开这个会话才生效')) : null
+        h('div', { className: 'mpsw-foot' }, '点击切换本会话的职业标签')) : null
 
       const panel = panelBody && positionPortal && typeof document !== 'undefined' && document.body
         ? positionPortal(panelBody, document.body)
@@ -1989,8 +1995,8 @@ window.__ModuleLoader__.load({
             : rows.length > 0 ? rows : e('div', { className: 'mpsw-note' }, '没有可选的预设'),
           note ? e('div', { className: 'mpsw-foot' }, note) : null) : null
 
-        const panel = panelBody && tempPortal && typeof document !== 'undefined' && document.body
-          ? tempPortal(panelBody, document.body)
+        const panel = panelBody && positionPortal && typeof document !== 'undefined' && document.body
+          ? positionPortal(panelBody, document.body)
           : panelBody
 
         const toastBody = toast ? e('div', {
@@ -2004,8 +2010,8 @@ window.__ModuleLoader__.load({
             : undefined,
         }, toast.text) : null
 
-        const toastNode = toastBody && tempPortal && typeof document !== 'undefined' && document.body
-          ? tempPortal(toastBody, document.body)
+        const toastNode = toastBody && positionPortal && typeof document !== 'undefined' && document.body
+          ? positionPortal(toastBody, document.body)
           : toastBody
 
         return e('span', { className: 'mpsw', ref: rootRef },

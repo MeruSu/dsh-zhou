@@ -51,7 +51,9 @@ function loadClientHalf() {
   vm.runInNewContext(source, sandbox, { filename: 'client.js' })
   assert.ok(captured, 'client.js must register itself with __ModuleLoader__')
   const react = {
-    createElement: () => null,
+    /* A real tree rather than null: a component that throws while rendering has to throw
+       here too, otherwise "it renders" is a claim no test can make. */
+    createElement: (type, props, ...children) => ({ type, props, children }),
     Fragment: 'Fragment',
     useEffect() {},
     useState: (value) => [value, () => {}],
@@ -141,10 +143,18 @@ test('the preset capsule is installed on header.utilities from mountSeats', () =
   assert.ok(source.includes('installPresetStyles()'), 'the stylesheet is installed with the seats')
 })
 
-/* The seat registration cannot carry a component it cannot see. This is the assertion
-   that would have caught 3.32.2–3.32.8 in one run: the loaded module must expose the
-   capsule as a callable component, not undefined. */
-test('the loaded module carries the capsule component itself', () => {
+/* The seat registration cannot carry a component it cannot see, and a component that
+   throws while rendering is reported by the host as an inactive cell — an entry on the
+   seat, nothing on screen. Both faults were live in 3.32.2–3.32.9: the reference resolved
+   to nothing, then, once exported, the render threw on an `e` that only existed in the
+   outer scope. This test renders the capsule for real. */
+test('the loaded capsule renders without throwing', () => {
   const client = loadClientHalf()
   assert.equal(typeof client.PresetCapsule, 'function', 'PresetCapsule is a component, not undefined')
+  const tree = client.PresetCapsule({ sessionId: 'session-under-test' })
+  assert.ok(tree && tree.type === 'span', 'the capsule renders a span')
+  assert.equal(tree.props.className, 'mpsw', 'with its own class')
+  const button = tree.children && tree.children[0]
+  assert.ok(button && button.type === 'button', 'carrying the swap button')
+  assert.equal(button.props.className, 'mpsw-btn', 'styled as the capsule button')
 })
