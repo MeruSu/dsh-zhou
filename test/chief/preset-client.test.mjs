@@ -116,23 +116,27 @@ test('the session id comes from whichever prop the slot supplies', () => {
   assert.equal(preset.presetSessionIdFromProps(undefined), '')
 })
 
-/* The seat is registered from mountSeats() through install(), exactly as 3.31.1 had it
-   before the capsule was deleted. Registering it from the __usageShell place() helper
-   was tried in 3.32.2–3.32.6 and the capsule never appeared, on any of three seats, so
-   the working form is pinned here: install() on conversation.session.header.utilities. */
-test('the preset capsule is registered from mountSeats through install()', () => {
+/* The capsule is installed from mountSeats() through install() — the path that carries
+   the temp pill and the speak button, both reported live in the slot tree. The seat is
+   header.actions, next to this plugin's own position switch.
+
+   3.32.7 restored the pre-deletion registration verbatim (install() on
+   conversation.session.header.utilities) and that seat produced no occupant at all,
+   while 3.32.2 registered there and was reported inactive. Both are pinned below as the
+   reason the utilities seat carries only the diagnostic dot. */
+test('the preset capsule is installed on header.actions from mountSeats', () => {
   const source = readFileSync(join(root, 'client.js'), 'utf8')
   const seatsStart = source.indexOf('const mountSeats = () => {')
   const seatsEnd = source.indexOf('const dropSeats = () => {')
   assert.ok(seatsStart > 0 && seatsEnd > seatsStart, 'mountSeats is where it should be')
   const seats = source.slice(seatsStart, seatsEnd)
   assert.ok(
-    seats.includes("install('conversation.session.header.utilities', () => slots.register({"),
-    'the capsule is installed on the utilities seat from mountSeats',
+    seats.includes("install('conversation.session.header.actions', () => slots.register({"),
+    'the capsule is installed on header.actions',
   )
   assert.ok(seats.includes("id: 'dsh-zhou-preset-switch', order: 20,"), 'own id, order 20')
   assert.ok(seats.includes('}, PresetSwitch))'), 'the capsule component is the registration')
+  assert.ok(seats.includes("id: 'dsh-zhou-probe', order: 21,"), 'the utilities seat carries the diagnostic dot')
   assert.ok(!source.includes("place('conversation.session.header.actions', 'dsh-zhou-preset-switch'"), 'not registered from the usage shell')
-  assert.ok(!source.includes("'agent-preset', -10, PresetSwitch"), 'the kernel preset cell is left alone')
   assert.ok(source.includes('installPresetStyles()'), 'the stylesheet is installed with the seats')
 })

@@ -1782,6 +1782,7 @@ window.__ModuleLoader__.load({
       const CHIP_STYLE_ID = 'meru-preset-switch-style'
       const CHIP_CSS = [
         '.mpsw{display:inline-flex;align-items:center;flex:0 0 auto}',
+        '.mpsw-probe{display:inline-block;width:8px;height:8px;border-radius:2px;background:#e5484d}',
         '.mpsw-btn{display:inline-flex;align-items:center;justify-content:center;height:22px;padding:0 6px;margin:0;border:0;border-radius:999px;background:transparent;color:var(--dsw-alias-label-tertiary,var(--dsh-text-secondary,#8a8f98));font:inherit;line-height:1;cursor:pointer;transition:background-color .12s ease,color .12s ease}',
         '.mpsw-btn:hover,.mpsw-btn[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));color:var(--dsw-alias-label-secondary,var(--dsh-text-primary,#222))}',
         '.mpsw-btn:focus-visible{outline:1px solid var(--dsw-alias-label-tertiary,rgba(127,127,127,.5));outline-offset:1px}',
@@ -4849,9 +4850,23 @@ function speechCacheKey(messageId, voice, model) {
            takes the empty utilities seat rather than replacing conversation.session.header,
            which the kernel owns (and re-renders on every preset change). order 20 puts it
            after anything lighter that may land in the same seat. */
-        install('conversation.session.header.utilities', () => slots.register({
-          name: 'conversation.session.header.utilities', id: 'dsh-zhou-preset-switch', order: 20,
+        /* The capsule goes to header.actions, the seat where this plugin's own
+           `dsh-zhou-position-switch` is reported active in the live tree, and it is
+           installed through the same `install()` path as the temp pill and the speak
+           button — the two registrations that are demonstrably live. The utilities seat
+           is left with a bare diagnostic dot (below): it accepted a registration in
+           3.32.2 yet reported it inactive, and in 3.32.7 the registration did not even
+           appear, so it is not trusted to carry the capsule. */
+        install('conversation.session.header.actions', () => slots.register({
+          name: 'conversation.session.header.actions', id: 'dsh-zhou-preset-switch', order: 20,
         }, PresetSwitch))
+        /* Diagnostic cell on the utilities seat: a plain 8px dot with no hooks, no props,
+           no stylesheet of its own. If the dot shows and the capsule elsewhere does not,
+           the capsule component is at fault; if neither shows, the seat rejects plugin
+           registrations outright. Remove once the capsule is visible. */
+        install('conversation.session.header.utilities', () => slots.register({
+          name: 'conversation.session.header.utilities', id: 'dsh-zhou-probe', order: 21,
+        }, () => e('span', { className: 'mpsw-probe', 'aria-hidden': 'true' })))
       }
       const dropSeats = () => {
         for (const dispose of seatDisposers.splice(0)) { try { dispose() } catch (error) {} }

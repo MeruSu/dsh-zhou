@@ -221,7 +221,7 @@ test('the capsule sits on the header-actions seat the token number used to own',
 
 test('the preset capsule is back, installed from mountSeats beside the position capsule', () => {
   assert.match(source, /place\('conversation\.session\.header\.actions', 'dsh-zhou-position-switch', 10, PositionSwitch\)/u)
-  assert.match(source, /install\('conversation\.session\.header\.utilities', \(\) => slots\.register\(\{/u)
+  assert.match(source, /install\('conversation\.session\.header\.actions', \(\) => slots\.register\(\{/u)
   assert.match(source, /id: 'dsh-zhou-preset-switch', order: 20,/u)
   assert.ok(source.includes('installPresetStyles()'), 'preset stylesheet is installed again')
   assert.ok(client.presetSwitch, 'the preset helpers reach the outer module too')
