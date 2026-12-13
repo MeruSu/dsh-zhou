@@ -294,3 +294,35 @@ test('a change caused by our own restrict does not schedule another flush', () =
     targetRestrict = original
   }
 })
+
+// A subagent is created without a binding of its own. Rather than dropping it to
+// Temp — which on a plain surface narrows nothing — it runs as the card of the
+// Session that spawned it, found by walking the roster's author chain.
+test('a subagent inherits the card of the session that spawned it', () => {
+  const chain = new Map([['child', 's1']])
+  const runtime = new PositionRuntime({ readStore: () => fakeStore(), parentOf: (id) => chain.get(id) ?? '' })
+
+  assert.equal(runtime.positionOf('child').id, 'p1', 'the bound ancestor decides, not Temp')
+  assert.equal(runtime.positionOf('s1').id, 'p1', 'and the bound session itself is unchanged')
+})
+
+test('inheritance walks more than one level', () => {
+  const chain = new Map([['leaf', 'middle'], ['middle', 's1'], ['s1', '']])
+  const runtime = new PositionRuntime({ readStore: () => fakeStore(), parentOf: (id) => chain.get(id) ?? '' })
+
+  assert.equal(runtime.positionOf('leaf').id, 'p1')
+})
+
+test('a chain with no bound ancestor still lands on Temp', () => {
+  const chain = new Map([['a', 'b'], ['b', 'c'], ['c', '']])
+  const runtime = new PositionRuntime({ readStore: () => fakeStore({ bindings: new Map() }), parentOf: (id) => chain.get(id) ?? '' })
+
+  assert.equal(runtime.positionOf('a').id, 'temp')
+})
+
+test('a cyclic roster terminates instead of hanging the step', () => {
+  const chain = new Map([['x', 'y'], ['y', 'x']])
+  const runtime = new PositionRuntime({ readStore: () => fakeStore({ bindings: new Map() }), parentOf: (id) => chain.get(id) ?? '' })
+
+  assert.equal(runtime.positionOf('x').id, 'temp')
+})

@@ -1,3 +1,10 @@
+## 3.34.10
+
+- 子智能体继承父会话的职位：没有自己绑定的会话，沿名册的作者链（createdBy，否则宿主的 parentSession）
+  向上找到第一个有绑定的祖先，用它那张卡；找不到才落 	emp。以前子智能体一律是 	emp，等于父会话收窄了工具面、子会话却全开。
+- 实现：lib/position/runtime.js:116 的 positionOf() 加祖先回溯（深度 16、带环检测），新增 #boundPosition() 与构造参数 parentOf；
+  lib/position/index.js:138 从 storages/agent-roster.json 建作者表并注入，按 1.5 s 缓存，避免一次 refresh 里每个会话都读一遍盘。
+- 用本机真实名册验过：43 个「无绑定但有父」的会话，42 个解析到祖先的卡（Freesia/prunus），1 个因为整条链都没绑定仍是 temp。
 ## 3.34.9
 
 - mps_tool_root 对所有会话开放（以前只挂在主脑卡 wisteria 下）。六官预设删除后那道门已经没有对象，
