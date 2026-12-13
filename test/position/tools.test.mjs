@@ -146,7 +146,7 @@ test('createTools 产出四个管理工具，各自的参数与输出 schema 都
       assert.equal(typeof tool.execute, 'function')
     }
     assert.deepEqual(Object.keys(fx.byName.mps_pos_list.parameters.properties), [])
-    assert.deepEqual(Object.keys(fx.byName.mps_tool_list.parameters.properties).sort(), ['close', 'get', 'json', 'open', 'position'])
+    assert.deepEqual(Object.keys(fx.byName.mps_tool_list.parameters.properties).sort(), ['all', 'close', 'get', 'json', 'open', 'position'])
     assert.deepEqual(Object.keys(fx.byName.mps_tool_root.parameters.properties).sort(), ['mode', 'position', 'positions', 'rows'])
     assert.deepEqual(fx.byName.mps_tool_root.parameters.required, ['mode', 'rows'])
     assert.deepEqual(Object.keys(fx.byName.mps_tool_stats.parameters.properties), ['position'])
