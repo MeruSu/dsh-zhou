@@ -1782,7 +1782,6 @@ window.__ModuleLoader__.load({
       const CHIP_STYLE_ID = 'meru-preset-switch-style'
       const CHIP_CSS = [
         '.mpsw{display:inline-flex;align-items:center;flex:0 0 auto}',
-        '.mpsw-probe{display:inline-block;width:8px;height:8px;border-radius:2px;background:#e5484d}',
         '.mpsw-btn{display:inline-flex;align-items:center;justify-content:center;height:22px;padding:0 6px;margin:0;border:0;border-radius:999px;background:transparent;color:var(--dsw-alias-label-tertiary,var(--dsh-text-secondary,#8a8f98));font:inherit;line-height:1;cursor:pointer;transition:background-color .12s ease,color .12s ease}',
         '.mpsw-btn:hover,.mpsw-btn[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));color:var(--dsw-alias-label-secondary,var(--dsh-text-primary,#222))}',
         '.mpsw-btn:focus-visible{outline:1px solid var(--dsw-alias-label-tertiary,rgba(127,127,127,.5));outline-offset:1px}',
@@ -2020,6 +2019,15 @@ window.__ModuleLoader__.load({
           panel,
           toastNode)
       }
+      /* The capsule component lives in this closure, but mountSeats() — where the seat is
+         registered — runs in the outer factory and cannot see it. Exporting it is what
+         makes the registration carry a component at all: 3.32.2–3.32.8 registered a bare
+         name that resolved to nothing in that scope, the reference threw inside
+         install()'s try/catch, and the seat stayed empty while a plain inline node (the
+         probe dot) rendered fine on the very same seat. The assignment sits below the
+         definition on purpose — above it the name is still in its temporal dead zone and
+         that throw would take the whole module's exports down with it. */
+      module.exports.PresetSwitch = PresetSwitch
       let seatDisposers = []
       let styleDisposer
       /* ───────────────────────── speech (3.21.0) ─────────────────────────
@@ -2566,6 +2574,16 @@ window.__ModuleLoader__.load({
     const __usageExports = (() => { try { return __usageShell(__usageRequire) } catch (error) { return {} } })()
     module.exports.positionSwitch = __usageExports.positionSwitch
   module.exports.presetSwitch = __usageExports.presetSwitch
+
+  /* The capsule component is defined inside __usageShell, but the seat registration in
+     mountSeats() runs out here. Reaching it through that module's exports is the point:
+     a bare `PresetSwitch` in this scope is an unresolved identifier, the registration
+     throws inside install()'s try/catch, and the seat silently stays empty. */
+  const PresetCapsule = __usageExports.PresetSwitch
+    /* Exported so a test can assert the seat registration carries a component: the 3.32.x
+       regression was a component reference that resolved to nothing, which no test
+       noticed because only the pure helpers were ever checked. */
+    module.exports.PresetCapsule = PresetCapsule
 
   /* 胶囊的样式表跟胶囊本身一起写在 usage 那半边，但 apply() 在外层。这两个转发函数
      让 <style> 仍然只有一个主人，不在外层再抄一份 CSS。 */
@@ -4850,23 +4868,19 @@ function speechCacheKey(messageId, voice, model) {
            takes the empty utilities seat rather than replacing conversation.session.header,
            which the kernel owns (and re-renders on every preset change). order 20 puts it
            after anything lighter that may land in the same seat. */
-        /* The capsule goes to header.actions, the seat where this plugin's own
-           `dsh-zhou-position-switch` is reported active in the live tree, and it is
-           installed through the same `install()` path as the temp pill and the speak
-           button — the two registrations that are demonstrably live. The utilities seat
-           is left with a bare diagnostic dot (below): it accepted a registration in
-           3.32.2 yet reported it inactive, and in 3.32.7 the registration did not even
-           appear, so it is not trusted to carry the capsule. */
-        install('conversation.session.header.actions', () => slots.register({
-          name: 'conversation.session.header.actions', id: 'dsh-zhou-preset-switch', order: 20,
-        }, PresetSwitch))
+        /* The swap icon keeps the utilities seat it was built for (comment above, 3.31.1)
+           and now carries a real component: the empty seat was never the fault — the
+           component reference resolved to nothing — so it goes back where it belongs. */
+        install('conversation.session.header.utilities', () => slots.register({
+          name: 'conversation.session.header.utilities', id: 'dsh-zhou-preset-switch', order: 20,
+        }, PresetCapsule))
         /* Diagnostic cell on the utilities seat: a plain 8px dot with no hooks, no props,
            no stylesheet of its own. If the dot shows and the capsule elsewhere does not,
            the capsule component is at fault; if neither shows, the seat rejects plugin
            registrations outright. Remove once the capsule is visible. */
-        install('conversation.session.header.utilities', () => slots.register({
-          name: 'conversation.session.header.utilities', id: 'dsh-zhou-probe', order: 21,
-        }, () => e('span', { className: 'mpsw-probe', 'aria-hidden': 'true' })))
+        /* Diagnostic dot removed with 3.32.9: the seat was never the problem, and it has
+           served its purpose (it rendered where the capsule did not, which is how the
+           unresolved component reference was found). */
       }
       const dropSeats = () => {
         for (const dispose of seatDisposers.splice(0)) { try { dispose() } catch (error) {} }

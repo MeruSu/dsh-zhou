@@ -117,26 +117,34 @@ test('the session id comes from whichever prop the slot supplies', () => {
 })
 
 /* The capsule is installed from mountSeats() through install() — the path that carries
-   the temp pill and the speak button, both reported live in the slot tree. The seat is
-   header.actions, next to this plugin's own position switch.
+   the temp pill and the speak button, both reported live in the slot tree.
 
-   3.32.7 restored the pre-deletion registration verbatim (install() on
-   conversation.session.header.utilities) and that seat produced no occupant at all,
-   while 3.32.2 registered there and was reported inactive. Both are pinned below as the
-   reason the utilities seat carries only the diagnostic dot. */
-test('the preset capsule is installed on header.actions from mountSeats', () => {
+   3.32.2–3.32.8 registered on every seat this host has and stayed invisible: the
+   component was defined inside __usageShell while the registration ran in the outer
+   factory, so the reference threw inside install()'s try/catch and nothing landed. The
+   test that pins the fix is the one on the loaded module below (PresetCapsule must be a
+   function); the source checks here keep the seat, id and order from drifting again. */
+test('the preset capsule is installed on header.utilities from mountSeats', () => {
   const source = readFileSync(join(root, 'client.js'), 'utf8')
   const seatsStart = source.indexOf('const mountSeats = () => {')
   const seatsEnd = source.indexOf('const dropSeats = () => {')
   assert.ok(seatsStart > 0 && seatsEnd > seatsStart, 'mountSeats is where it should be')
   const seats = source.slice(seatsStart, seatsEnd)
   assert.ok(
-    seats.includes("install('conversation.session.header.actions', () => slots.register({"),
-    'the capsule is installed on header.actions',
+    seats.includes("install('conversation.session.header.utilities', () => slots.register({"),
+    'the capsule is installed on header.utilities',
   )
   assert.ok(seats.includes("id: 'dsh-zhou-preset-switch', order: 20,"), 'own id, order 20')
-  assert.ok(seats.includes('}, PresetSwitch))'), 'the capsule component is the registration')
-  assert.ok(seats.includes("id: 'dsh-zhou-probe', order: 21,"), 'the utilities seat carries the diagnostic dot')
+  assert.ok(seats.includes('}, PresetCapsule))'), 'the registration carries the exported component')
+  assert.ok(!seats.includes("id: 'dsh-zhou-probe'"), 'the diagnostic dot is gone again')
   assert.ok(!source.includes("place('conversation.session.header.actions', 'dsh-zhou-preset-switch'"), 'not registered from the usage shell')
   assert.ok(source.includes('installPresetStyles()'), 'the stylesheet is installed with the seats')
+})
+
+/* The seat registration cannot carry a component it cannot see. This is the assertion
+   that would have caught 3.32.2–3.32.8 in one run: the loaded module must expose the
+   capsule as a callable component, not undefined. */
+test('the loaded module carries the capsule component itself', () => {
+  const client = loadClientHalf()
+  assert.equal(typeof client.PresetCapsule, 'function', 'PresetCapsule is a component, not undefined')
 })
