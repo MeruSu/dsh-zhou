@@ -245,3 +245,52 @@ test('an unbound session sees root only while its preset is wisteria', () => {
 
   assert.equal(runtime.seesToolRoot('s3'), true, 'the preset stands in when there is no card binding')
 })
+
+test('a registry change only marks the set stale — nothing recomputes until the step', () => {
+  const agent = fakeAgent('s1')
+  const runtime = new PositionRuntime({ readStore: () => fakeStore() })
+  runtime.install(agent, deps(agent))
+  const before = agent.ctx.scope.restrictRules.length
+
+  runtime.markDirty()
+  assert.equal(agent.ctx.scope.restrictRules.length, before, 'marking dirty touches no filter')
+  assert.equal(runtime.dirty, true, 'the change is remembered')
+
+  const result = runtime.flush([agent], (target) => deps(target))
+  assert.equal(result.flushed, 1, 'the pending change is applied once')
+  assert.equal(runtime.dirty, false, 'the flush clears the flag')
+  assert.equal(agent.ctx.scope.restrictRules.length, before + 1, 'exactly one recomputation')
+})
+
+test('a second flush with nothing pending does no work', () => {
+  const agent = fakeAgent('s1')
+  const runtime = new PositionRuntime({ readStore: () => fakeStore() })
+  runtime.install(agent, deps(agent))
+  runtime.markDirty()
+  runtime.flush([agent], (target) => deps(target))
+
+  const after = agent.ctx.scope.restrictRules.length
+  assert.deepEqual(runtime.flush([agent], (target) => deps(target)), { flushed: 0 })
+  assert.equal(agent.ctx.scope.restrictRules.length, after, 'a quiet registry costs nothing')
+})
+
+test('a change caused by our own restrict does not schedule another flush', () => {
+  const agent = fakeAgent('s1')
+  const runtime = new PositionRuntime({ readStore: () => fakeStore() })
+  const original = targetRestrict
+  // Every `restrict` fires `tools/change` in the Host; the listener marks dirty.
+  // While a refresh is in flight that mark must be ignored, or the flush would
+  // re-schedule itself forever.
+  targetRestrict = (target) => (rule) => {
+    runtime.markDirty()
+    return target.ctx.get('tools').restrict(rule)
+  }
+  try {
+    runtime.install(agent, deps(agent))
+    runtime.markDirty()
+    runtime.flush([agent], (target) => deps(target))
+    assert.equal(runtime.dirty, false, 'a restrict made while refreshing is not a new change')
+  } finally {
+    targetRestrict = original
+  }
+})

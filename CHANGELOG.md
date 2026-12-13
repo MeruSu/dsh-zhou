@@ -1,3 +1,13 @@
+## 3.32.3 — 2026-12-13
+
+### 修：职位插件让宿主启动卡死（工具表一变就递归重算）
+
+真机现象：装 3.32.x 后宿主启动 180 秒被判定超时，`startup-entries` 查询两次 3 秒超时；日志里 `dsh-position: restrict failed: Maximum call stack size exceeded` 反复出现，`fork takeover installed` 叠了 6 次。退回 3.31.2（没有 position 这一行）即可启动。
+
+- `lib/position/index.js`：`tools/change` 的监听体由「同步全量重算」改为 `runtime.markDirty()`。原来 `refresh()` 先 dispose 再 `tools.restrict`，而 `restrict` 自身又发 `tools/change`，于是重算套重算，直到栈爆；异常还被 `runtime.js` 的 try 吞成警告，表现为「一直在启动」。
+- 新增 `agent/pre-step` 钩子：每步之前 `runtime.flush(agents, depsFor)`，只在标记为脏时对已挂载 Agent 各重算一次并清标记；工具表没动的那一step 什么也不做。
+- `lib/position/runtime.js`：新增 `dirty` 与 `refreshing`；`markDirty()` 在 `refreshing > 0` 时直接返回（自己触发的变化不算新变化），`flush()` 无脏时返回 `{flushed: 0}`；`refresh()` 改为维护 `refreshing` 计数的包装，原实现移入私有 `#refresh()`。
+- `test/position/runtime.test.mjs` 新增 3 条：打脏不动 filter、flush 只算一次并清标记；第二次 flush 不做工；refresh 期间 restrict 触发的变更被忽略。position 套件 47 → 50 条，全仓 152 文件全绿。
 ## 3.32.2 — 2026-12-13
 
 ### 修：预设切换胶囊没出现（注册放进了没启用的壳）
