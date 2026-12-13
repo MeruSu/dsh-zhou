@@ -1398,12 +1398,8 @@ window.__ModuleLoader__.load({
       return pick(props.id) || pick(props.sessionKey) || pick(props.key)
     }
 
-    module.exports.presetSwitch = Object.freeze({
-      presetOptionLabel,
-      presetListNote,
-      presetResultText,
-      presetSessionIdFromProps,
-    })
+    /* presetSwitch 的出口在 installPresetStyles / dropPresetStyles 定义之后（见下方），
+       否则那两个 const 还在 TDZ，整个 usage 半边会抛错，出口变成空对象。 */
 
   /* 3.31.1 — follow the Session that just spoke.
      `mps_speak` writes <DSH_HOME>/dsh-meru/focus.json on the Host; this is the
@@ -1824,6 +1820,15 @@ window.__ModuleLoader__.load({
         presetStyleDisposer = undefined
       }
 
+      module.exports.presetSwitch = Object.freeze({
+        presetOptionLabel,
+        presetListNote,
+        presetResultText,
+        presetSessionIdFromProps,
+        installStyles: installPresetStyles,
+        dropStyles: dropPresetStyles,
+      })
+
       /* Hand-drawn swap mark: two arcs, each with its own chevron, on the 16-unit grid
          the neighbouring capsules use. Colour rides currentColor so the theme decides. */
       const PresetSwapIcon = () => e('svg', {
@@ -2113,14 +2118,9 @@ window.__ModuleLoader__.load({
         }
       }
       place('conversation.session.header.actions', 'dsh-zhou-position-switch', 10, PositionSwitch)
-      /* The preset capsule sits on header.actions under our own id — the one seat
-         where a Meru registration is proven to activate (`dsh-zhou-position-switch`
-         next door reports active in the live slot tree). Two earlier attempts
-         stayed invisible: the utilities seat never activates, and taking over the
-         kernel's `agent-preset` cell left that cell inactive instead of rendering
-         ours. With the kernel's cell left alone, a missing capsule can only mean
-         the component itself, not the seat. */
-      place('conversation.session.header.actions', 'dsh-zhou-preset-switch', 0, PresetSwitch)
+      /* The preset capsule is registered from mountSeats() through install(), the way
+         3.31.1 had it before it was deleted. Do not move it here: registering it from
+         this shell was tried and the capsule never appeared. */
       place('conversation.hero.frame', 'dsh-meru-usage-hero-heatmap', 10, withUi(HeroFrame))
       /* ---------- 今日 token：把侧栏用户名那一行显示成「名字（xx token）」 ---------- */
       const diagToday = (stage, extra) => {
@@ -2565,6 +2565,16 @@ window.__ModuleLoader__.load({
     const __usageExports = (() => { try { return __usageShell(__usageRequire) } catch (error) { return {} } })()
     module.exports.positionSwitch = __usageExports.positionSwitch
   module.exports.presetSwitch = __usageExports.presetSwitch
+
+  /* 胶囊的样式表跟胶囊本身一起写在 usage 那半边，但 apply() 在外层。这两个转发函数
+     让 <style> 仍然只有一个主人，不在外层再抄一份 CSS。 */
+  const presetShell = (__usageExports && __usageExports.presetSwitch) || {}
+  const installPresetStyles = () => {
+    if (typeof presetShell.installStyles === 'function') presetShell.installStyles()
+  }
+  const dropPresetStyles = () => {
+    if (typeof presetShell.dropStyles === 'function') presetShell.dropStyles()
+  }
 
     function __usageRequire(id) { return require(id) }
     __usageRequire.async = (spec) => {
@@ -4835,6 +4845,13 @@ function speechCacheKey(messageId, voice, model) {
         install('conversation.chat.assistant-actions', () => slots.register({
           name: 'conversation.chat.assistant-actions', id: 'dsh-zhou.speak', order: 30,
         }, SpeechAction))
+        /* The swap icon shares the header row with the kernel's own preset name: it
+           takes the empty utilities seat rather than replacing conversation.session.header,
+           which the kernel owns (and re-renders on every preset change). order 20 puts it
+           after anything lighter that may land in the same seat. */
+        install('conversation.session.header.utilities', () => slots.register({
+          name: 'conversation.session.header.utilities', id: 'dsh-zhou-preset-switch', order: 20,
+        }, PresetSwitch))
       }
       const dropSeats = () => {
         for (const dispose of seatDisposers.splice(0)) { try { dispose() } catch (error) {} }
@@ -4845,12 +4862,12 @@ function speechCacheKey(messageId, voice, model) {
       const apply = (next) => {
         enabled = next === true
         if (enabled) {
-          installStyles(); installTasksStyles(); installTempStyles(); mountSeats()
+          installStyles(); installTasksStyles(); installTempStyles(); installPresetStyles(); mountSeats()
           installSpeechStyles(); installSpeechMenu(); void speechLoadConfig()
         .then(() => { speechPollStart(); speechNewStart() })
         .catch(() => {})
         } else {
-          dropSeats(); dropStyles(); dropTasksStyles(); dropTempStyles()
+          dropSeats(); dropStyles(); dropTasksStyles(); dropTempStyles(); dropPresetStyles()
           dropSpeechStyles(); dropSpeechMenu(); speechPollStop(); speechNewStop()
         }
       }
