@@ -94,33 +94,29 @@ test('the four tools are registered globally and only root carries a gate', () =
 
   assert.deepEqual(namesOf(host.registrations).sort(), ['mps_pos_list', 'mps_tool_list', 'mps_tool_root', 'mps_tool_stats'])
   for (const entry of host.registrations) {
-    if (entry.definition.name === 'mps_tool_root') assert.equal(typeof entry.options.when, 'function')
-    else assert.deepEqual(entry.options, {}, 'the other three are visible everywhere')
+    assert.deepEqual(entry.options, {}, `3.34.9: ${entry.definition.name} is visible everywhere — no when gate`)
   }
 })
 
-test('root is offered on the leader card, absent on any other binding', () => {
+test('root is offered to every Session, not just the leader card', () => {
   const host = fakeHost({ bindings: { s1: 'wisteria', s2: 'prunus' } })
   withHome(host.dir, () => apply(host.ctx))
-  const gate = host.registrations.find((entry) => entry.definition.name === 'mps_tool_root').options.when
+  const root = host.registrations.find((entry) => entry.definition.name === 'mps_tool_root')
 
-  assert.equal(gate({ agent: { id: 's1' } }), true, 'the leader card sees it')
-  assert.equal(gate({ agent: { id: 's2' } }), false, 'a bound non-leader card does not')
-  assert.equal(gate({ agent: { id: 'nobody' } }), false, 'unbound runs as Temp, which is not the leader card')
+  assert.deepEqual(root.options, {}, 'no gate is installed at registration time')
+  assert.equal(typeof root.definition.execute, 'function', 'and it stays an ordinary tool')
   rmSync(host.dir, { recursive: true, force: true })
 })
 
-test('with no binding the session preset decides — the card is checked first', () => {
+test('the session preset plays no part in whether root is offered', () => {
   const host = fakeHost()
   withHome(host.dir, () => apply(host.ctx))
-  const gate = host.registrations.find((entry) => entry.definition.name === 'mps_tool_root').options.when
-  host.services.agents.list = () => []
+  const root = host.registrations.find((entry) => entry.definition.name === 'mps_tool_root')
 
   host.ctx.emit('agent/created', { agent: fakeAgent('s9', { preset: 'wisteria' }) })
-  assert.equal(gate({ agent: { id: 's9' } }), true, 'an unbound session whose preset is wisteria sees it')
-
   host.ctx.emit('agent/created', { agent: fakeAgent('s10', { preset: 'orchid' }) })
-  assert.equal(gate({ agent: { id: 's10' } }), false)
+
+  assert.equal(root.options.when, undefined, 'an orchid session sees root exactly like a wisteria one did')
   rmSync(host.dir, { recursive: true, force: true })
 })
 

@@ -224,26 +224,26 @@ test('a plain position registers nothing per Agent but still narrows', () => {
   assert.ok(!lastAllow(agent).includes('mcp__other__thing'), 'a plain sheet with rows still narrows')
 })
 
-test('mps_tool_root is offered on the wisteria card, and only there', () => {
+test('mps_tool_root is offered to every Session since 3.34.9', () => {
   const bound = new Map([['s1', 'wisteria'], ['s2', 'prunus']])
   const store = fakeStore({ bindings: bound })
   store.positions.set('wisteria', { ...store.positions.get('p1'), id: 'wisteria', label: 'Wisteria 主脑' })
   store.positions.set('prunus', { ...store.positions.get('p1'), id: 'prunus', label: 'Prunus 开发' })
   const runtime = new PositionRuntime({ readStore: () => store })
 
-  assert.equal(runtime.seesToolRoot('s1'), true, 'the leader card sees it')
-  assert.equal(runtime.seesToolRoot('s2'), false, 'a bound non-leader card does not')
-  assert.equal(runtime.seesToolRoot('unbound'), false, 'unbound runs as Temp, whose preset is unknown here')
+  assert.equal(runtime.seesToolRoot('s1'), true, 'a bound leader card sees it')
+  assert.equal(runtime.seesToolRoot('s2'), true, 'a bound non-leader card sees it too — the tool is no longer gated')
+  assert.equal(runtime.seesToolRoot('unbound'), true, 'unbound sees it as well; nobody has to bind a card first')
 })
 
-test('an unbound session sees root only while its preset is wisteria', () => {
+test('an unbound session no longer needs the wisteria preset to see root', () => {
   const agent = fakeAgent('s3')
   agent.ctx.get = (name) =>
     name === 'agentPresets' ? { composedPreset: () => 'wisteria' } : { tools: { schemas: () => [], restrict: () => () => {} }, systemPrompt: { section: () => () => {} } }
   const runtime = new PositionRuntime({ readStore: () => fakeStore({ bindings: new Map() }) })
   runtime.install(agent, deps(agent))
 
-  assert.equal(runtime.seesToolRoot('s3'), true, 'the preset stands in when there is no card binding')
+  assert.equal(runtime.seesToolRoot('s3'), true, 'the preset played no part in this')
 })
 
 test('a registry change only marks the set stale — nothing recomputes until the step', () => {
