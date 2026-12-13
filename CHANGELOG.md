@@ -1,3 +1,10 @@
+## 3.32.4 — 2026-12-13
+
+### 修：预设切换胶囊装上去仍不出现（原来注册在不会激活的座位上）
+
+- 3.32.2 把它注册到 `conversation.session.header.utilities`，但线上槽位树里那条 occupant 一直是 `active: false`（同一颗头部的 `agent-preset` 在 `conversation.session.header.actions` 上 `active: true`），所以注册成功、渲染为零。
+- 改为占住宿主自带的那一格：`client.js` 里 `place('conversation.session.header.actions', 'agent-preset', -10, PresetSwitch)`。槽位目录写明了「复用已发布的 id 是替换那一格」，因此不是多一颗按钮，是接管原来那颗预设名。
+- 注释与 `test/chief/preset-client.test.mjs`、`test/chief/position-client.test.mjs` 的座位断言同步改到新位置，并加一条「utilities 上不再有任何注册」的守卫。
 ## 3.32.3 — 2026-12-13
 
 ### 修：职位插件让宿主启动卡死（工具表一变就递归重算）

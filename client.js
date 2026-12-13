@@ -1773,7 +1773,7 @@ window.__ModuleLoader__.load({
       POSITION_UNASSIGNED,
     })
 
-      /* ---------- 预设切换胶囊（conversation.session.header.utilities, 3.23.0） ----------
+      /* ---------- 预设切换胶囊（conversation.session.header.actions, 3.23.0） ----------
          只替用户按一次 mps_set_preset：写的是账本里的记录，下一次打开这个会话才生效。
          所以这里既不重开会话，也不假装当前这一轮换了身份。 */
       const CHIP_STYLE_ID = 'meru-preset-switch-style'
@@ -2103,11 +2103,13 @@ window.__ModuleLoader__.load({
         }
       }
       place('conversation.session.header.actions', 'dsh-zhou-position-switch', 10, PositionSwitch)
-      /* The preset swap icon sits on the utilities seat next to the kernel's own preset
-         name; the kernel owns conversation.session.header and re-renders it. It must be
-         registered HERE, inside __usageShell: the mountSeats() shell is not mounted in the
-         host, so a registration there never renders. */
-      place('conversation.session.header.utilities', 'dsh-zhou-preset-switch', 20, PresetSwitch)
+      /* The preset capsule takes over the kernel's own preset cell on header.actions.
+         The utilities seat looks like the natural neighbour, but in the shipped Host
+         the entry registered there never becomes active (the live slot tree reports
+         `dsh-zhou-preset-switch` inactive while `agent-preset` next door is active),
+         so the capsule stayed invisible. Reusing the shipped id puts ours in that
+         cell — the catalog documents that as a replace, not a second button. */
+      place('conversation.session.header.actions', 'agent-preset', -10, PresetSwitch)
       place('conversation.hero.frame', 'dsh-meru-usage-hero-heatmap', 10, withUi(HeroFrame))
       /* ---------- 今日 token：把侧栏用户名那一行显示成「名字（xx token）」 ---------- */
       const diagToday = (stage, extra) => {

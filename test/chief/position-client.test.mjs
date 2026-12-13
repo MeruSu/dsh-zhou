@@ -219,10 +219,10 @@ test('the capsule sits on the header-actions seat the token number used to own',
   assert.ok(!source.includes('mu-inline'), 'the header token span has no renderer left')
 })
 
-test('the preset capsule is back on the utilities seat, next to the position capsule', () => {
+test('the preset capsule is back, taking over the kernel preset cell next to the position capsule', () => {
   assert.match(source, /place\('conversation\.session\.header\.actions', 'dsh-zhou-position-switch', 10, PositionSwitch\)/u)
-  assert.match(source, /place\('conversation\.session\.header\.utilities', 'dsh-zhou-preset-switch', 20, PresetSwitch\)/u)
-  assert.ok(!/slots\.register\(\{[^}]*dsh-zhou-preset-switch/su.test(source), 'registered through the shell place() helper, not a raw slots.register')
+  assert.match(source, /place\('conversation\.session\.header\.actions', 'agent-preset', -10, PresetSwitch\)/u)
+  assert.ok(!/slots\.register\(\{[^}]*PresetSwitch/su.test(source), 'registered through the shell place() helper, not a raw slots.register')
   assert.ok(source.includes('installPresetStyles()'), 'preset stylesheet is installed again')
   assert.ok(client.presetSwitch, 'the preset helpers reach the outer module too')
 })
