@@ -146,7 +146,7 @@ test('createTools 产出四个管理工具，各自的参数与输出 schema 都
       assert.equal(typeof tool.execute, 'function')
     }
     assert.deepEqual(Object.keys(fx.byName.mps_pos_list.parameters.properties), [])
-    assert.deepEqual(Object.keys(fx.byName.mps_tool_list.parameters.properties).sort(), ['close', 'json', 'open', 'position'])
+    assert.deepEqual(Object.keys(fx.byName.mps_tool_list.parameters.properties).sort(), ['close', 'get', 'json', 'open', 'position'])
     assert.deepEqual(Object.keys(fx.byName.mps_tool_root.parameters.properties).sort(), ['mode', 'position', 'positions', 'rows'])
     assert.deepEqual(fx.byName.mps_tool_root.parameters.required, ['mode', 'rows'])
     assert.deepEqual(Object.keys(fx.byName.mps_tool_stats.parameters.properties), ['position'])
@@ -317,6 +317,36 @@ test('mps_tool_list：open 作用在自己绑定的职位上，调到运行时�
     assert.equal(value.writing, true)
     assert.match(value.summary, /已打开组 search-tools，下一条消息生效。/)
     assert.deepEqual(fx.calls, [[{ id: 's-1' }, { action: 'load', group: 'search-tools' }, fx.ctx]])
+  })
+})
+
+test('mps_tool_list：get 按名领取工具，不是整组，并交给 recent 记账', async () => {
+  const held = []
+  await withFixture({
+    positions: [position('prunus', [row('mst_word_open', 'more', 'mst_word')])],
+    bindings: { 's-1': 'prunus' },
+  }, async (fx) => {
+    fx.ctx.recent = { markHeld: (sessionId, tools) => held.push([sessionId, tools]) }
+    const value = await fx.byName.mps_tool_list.execute({ get: ['mst_word_open'] }, fx.exec('s-1'))
+    assert.equal(value.writing, true)
+    assert.match(value.summary, /已领取 1 个工具：mst_word_open，下一条消息生效。/)
+    assert.deepEqual(fx.calls[0][1], { action: 'load', tools: ['mst_word_open'] })
+    assert.deepEqual(held, [['s-1', ['mst_word_open']]])
+  })
+})
+
+test('mps_tool_list：get 也只作用于自己的职位', async () => {
+  await withFixture({
+    positions: [
+      position('prunus', [row('mst_word_open', 'more', 'mst_word')]),
+      position('other', [row('mst_word_open', 'more', 'mst_word')]),
+    ],
+    bindings: { 's-1': 'prunus' },
+  }, async (fx) => {
+    const value = await fx.byName.mps_tool_list.execute({ position: 'other', get: ['mst_word_open'] }, fx.exec('s-1'))
+    assert.equal(value.writing, false)
+    assert.match(value.summary, /按名领取同样是会话自己的事/)
+    assert.deepEqual(fx.calls, [])
   })
 })
 
