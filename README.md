@@ -2,7 +2,7 @@
 
 # 主脑手册
 
-**用周礼六官体制帮你的 DSH 自进化。**
+**用周礼的官职体系（职位卡）帮你的 DSH 自进化。**
 
 > **包改名了（3.17.0）**：本插件原来叫 `dsh-meru-preset`，现在叫 **`dsh-zhou`**，仓库在 <https://github.com/MeruSu/dsh-zhou>。
 >
@@ -15,7 +15,7 @@
 >
 > 这不是自动升级：npm 上两个包是独立的名字，装过旧包的人必须自己换一次。旧包会被 `deprecate` 指向新包。
 >
-> **改名那一步没有动预设 id**：`wisteria` / `mutabilis` / `orchid` / `hydrangea` / `begonia` / `prunus` / `temp` 全部照旧（`temp-read` 是 3.18.0 单独删掉的，与改名无关），存储目录（`meru-usage` / `session-core` / `temp-auto-archive`）与已有会话、任务台账都不受影响。改的是**包的签名**，不是预设，不用重新配一遍。
+> **改名那一步没有动预设 id**：`wisteria` / `mutabilis` / `orchid` / `hydrangea` / `begonia` / `prunus` / `temp` 全部照旧（`temp-read` 是 3.18.0 单独删掉的，与改名无关；六官那六个是 3.34.7 才删的，`temp` 仍在，见下方「预设一览」），存储目录（`meru-usage` / `session-core` / `temp-auto-archive`）与已有会话、任务台账都不受影响。改的是**包的签名**，不是预设，不用重新配一遍。
 
 这份文件随插件走，装好之后**先读它**。
 
@@ -59,7 +59,7 @@
 
 | `to` 取值 | 含义 | 取不到怎么办 |
 |---|---|---|
-| 省略 或 `"leader"` | 发给自己的 leader：花名册行的 `createdBy`，没有则分支父会话 | 没有 leader → `mainBrainId` 指针（`mainbrain.json`，插件 config 优先）→ 按顺序取 `mainBrainPresets`（config，默认 `wisteria`）里第一个**在岗**的预设 → 都没有则报错，`note` 里列出在岗候选 |
+| 省略 或 `"leader"` | 发给自己的 leader：花名册行的 `createdBy`，没有则分支父会话 | 没有 leader → `mainBrainId` 指针（`mainbrain.json`，插件 config 优先）→ 按顺序取 `mainBrainPresets`（config，**3.34.7 起默认空表**）里第一个**在岗**的预设 → 都没有则报错，`note` 里列出在岗候选。六官删掉之后默认不再有可回退的预设，要给就给指针或配这份清单 |
 | `"latest"` | 发给上次联系过的会话：本会话账本里最后一条带对端的消息（自己发出的或别人发来的）的另一端 | 账本里没有这样的消息 → 回落到 `"leader"` 那条链 |
 | 其它值 | 显式指定：完整 sessionId、唯一前缀、标题或 working-directory 唯一子串 | 解析不到就报错并列候选 |
 
@@ -70,14 +70,14 @@
 解析出来的目标如果就是调用者自己，一律 `self_send_disabled`：`leader` 解到自己不回落主脑，`latest` 解到自己不悄悄换下一个候选，显式 id 写自己同样报错。`"self"` 也不是一个取值——它不参与名字匹配，直接按同一个守卫拒绝。
 
 **临时代理已删除（2.3.0，breaking）。** 2.2.0 的 `as_proxy`（更早挂在 `mps_report` 上）能把「发往某会话的消息暂时改投给我」，底层是花名册的 `leaderTemp`。2.3.0 把这条链路整条删掉：没有 `as_proxy`、没有 `leaderTemp`、也没有 `leader_proxy_not_maid`，`mps_send` 的汇报线只看 `createdBy`。旧的 `agent-roster.json` 里若还留着 `leaderTemp`，加载时忽略并丢掉该字段（不报错），层级按 `createdBy` 重新推。运行时改写汇报线的唯一手段是 `mps_set_info`（改 `createdBy` 本身）。
-| `mps_task` | 任务台账：谁在做什么、卡在哪、要谁批准；`where` 看位置、`group` 看分组、`context` 看某条消息前后 | 协调者（六官）；被派活的人在自己还欠着一条需求时也能看 |
-| `mps_new` | 开一个新会话：空白会话走 `mps_new({ message, ... })`，交接单分支走 `mps_new({ from })`；不写 `preset` 时用 `prunus`（3.26.0 起，不再落到 `standard`） | 所有预设（执行时判权限） |
+| `mps_task` | 任务台账：谁在做什么、卡在哪、要谁批准；`where` 看位置、`group` 看分组、`context` 看某条消息前后 | 所有预设（3.34.7 起不按预设门控；被派活的人再看自己欠着的那条需求） |
+| `mps_new` | 开一个新会话：空白会话走 `mps_new({ message, ... })`，交接单分支走 `mps_new({ from })`；不写 `preset` 时用 `standard`（3.34.7 起；之前短暂是 `prunus`） | 所有预设（执行时判权限） |
 | `mps_find` | 出处检索：谁做了什么、什么时候做的（`text` 正文 / `actions` 工具调用 / `both`），默认只看 7 天；`mentions`/`interrupted` 仍是卡内模式。**3.16.0 起默认走账本检索**：不再走宿主会话索引、默认窗 7 天、旧参数 `question` 等价 `mode:"text"` | 所有预设（执行时判权限） |
 | `mps_read` | 读对方最近说了什么（只读，不打扰它）；`full` 能看到调用与思考，`mps_task action:"context"` 也能看上下文 | 所有预设（执行时判权限） |
 | `mps_expand` | 按 `[evt a–b]` 指针取原始事件（交接单裁剪后回原文看） | 只有分支会话（`forkedFrom` 或交接单记录里对得上） |
 
 > **名字只有一个：标题，而且只有一处权威。** 花名册不存 `name` 也不存 `title`（1.4.0/1.4.1 依次退役，旧字段在载入时一次清掉，日志 `identity retired — removed name N, title M`）；显示与寻址一律现读会话标题：列表走宿主给自己的会话行，列表之外（任务视图、寻址回执）走 `storages/session_projcache/sessions/<id>.json` 的 `record.rows.title.val`，读不到就显示 `(未命名 <前8位>)`，绝不猜。`mps_list`、`mps_memo` 的头部、回执里显示的都是会话当前标题；给 `to` / `session` / `assignee` 传名字时，先按完整 sessionId 匹配，再按标题唯一子串匹配，歧义会报错并列出候选。
-| `mps_set_info` | 改会话的花名册行：`name`（标题，走宿主标题服务，冷会话报 NOT_LIVE 不唤醒）、`leader`（谁向谁汇报，`null` 清空成树根）、`description`（一句话职责，`''` 清除）、`positions`（职位，一个字符串）；当场落盘，`dry_run` 默认 `true` | **所有预设可见**，只有六官能真的改（为什么标题不另设工具：`mps_rename` 已并入这里） |
+| `mps_set_info` | 改会话的花名册行：`name`（标题，走宿主标题服务，冷会话报 NOT_LIVE 不唤醒）、`leader`（谁向谁汇报，`null` 清空成树根）、`description`（一句话职责，`''` 清除）、`positions`（职位，一个字符串）；当场落盘，`dry_run` 默认 `true` | **所有会话可见也能调**（3.34.7 起不按预设门控）；护栏在目标侧：不能把会话设成自己的 leader、不能绕成环，归档会话不可寻址（为什么标题不另设工具：`mps_rename` 已并入这里） |
 | `mps_set_preset` | 改正某个会话被记录的预设（只追加事件；当前这一轮不换 Agent，下次打开才生效） | 所有预设（执行时判权限） |
 | `mps_remove` | 把一个子智能体从父对话里摘掉（原位中和 catalog，失败逐字节回滚） | 所有预设（执行时判权限） |
 | `mps_keep` | 把一个会话从待清理表里拿掉：只出表，不删除不归档（不在表里不算错） | 所有预设 |
@@ -89,7 +89,7 @@
 | `mps_pos_list` | 列出全部职位：id、名称与一句描述（只读，无参数） | 所有预设 |
 | `mps_tool_list` | 看某个职位当前能看到什么：四个层级各自挂着哪些工具，只列组名与工具名，不列描述 | 所有预设 |
 | `mps_tool_stats` | 28 天调用次数，按工具列、降序；不给职位＝所有职位合计 | 所有预设 |
-| `mps_tool_root` | 改职位：`"all"` 整表覆盖，`"row"` 增量改；`rows` 可一次套用到多个职位 | 主脑卡（`wisteria`） |
+| `mps_tool_root` | 改职位：`"all"` 整表覆盖，`"row"` 增量改；`rows` 可一次套用到多个职位 | 只挂主脑卡（`wisteria` 是**职位卡 id**，不是预设——六官预设已删，卡还在） |
 
 ### 职位（3.32.0 起）
 
@@ -135,11 +135,11 @@ GET {base}/message/<id>?token=<token>
 
 ### 会话标题旁的预设切换（3.23.0 起）
 
-会话标题右边有一个只画着交换箭头的小胶囊：点开是一张预设列表，选一项就改掉**这个会话被记录的预设**。效果和 `mps_set_preset` 完全一样——记进账本，当前这一轮不换 Agent，**下次打开该会话才生效**。
+会话标题右边有一个只画着交换箭头的小胶囊：点开是一张预设列表，选一项就改掉**这个会话被记录的预设**。效果和 `mps_set_preset` 完全一样——记进账本，当前这一轮不换 Agent，**下次打开该会话才生效**。（别和旁边那颗人像胶囊混淆：人像（头 + 双肩）那颗是**职位卡**切换与显示，走 `/dsh-position/*`，跟预设不是一回事，见「职位」一节。）
 
 - 人和 agent 的差别只有一条：这条路由不受「不能改自己的预设」限制（那条防的是 agent 中途把自己的 persona 换掉）。**「目标在跑一轮就不写」照样保留**，只是从拒绝改成等待：每 700 ms 探一次，最多 30 秒；到时还在跑就回 `E_PRESET_STILL_RUNNING`，提示「这一轮还在跑，稍后再点」，**不排队、不自动重试、一个字节都不写**。
 - 写入只有一条路：路由和工具都调 `lib/chief/preset-apply.js` 的 `applyPreset()`。live 会话走宿主自己的 `Session.append`（它是 seq 的所有者），冷会话先整帧扫描、备份、再追加一帧并做写后复核。
-- 候选列表来自 `agentPresets.list()`；读不到时退回九个内置 id，并在表单底部注明「列表来自内置候选，未能读取注册表」。
+- 候选列表来自 `agentPresets.list()`；读不到时退回五个内置 id（`standard` / `cordis` / `temp` / `ptc` / `minimal`，即宿主发的那几个加本包的 `temp`），并在表单底部注明「列表来自内置候选，未能读取注册表」。
 - 两条路由：`GET /meru-preset/list?sessionId=`（当前预设、候选、忙闲）与 `POST /meru-preset/set`（`{sessionId, preset, waitMs?}`，回执带 `waitedMs` / `wrote` / `via:'user'`）。
 
 ### 会话备忘录（2.9.0 起；2.9.1–2.9.2 补上写冲突检测）
@@ -222,8 +222,8 @@ $env:MEMO_MODULE = '<另一个仓库>\lib\chief\memo.js'; node tools/memo-probe.
 
 ## 三、派活时先判断：要不要让对方拉子智能体
 
-**对方拉得动吗**：只有六官配了 `subagent` 白名单（`prunus`）。
-内核预设（`standard`/`ptc`/`minimal`/`cordis`）和 `temp` 看不到这个参数——对它们提这个建议是白说。
+**对方拉得动吗**：不再看预设。六官删掉之后本包**不再随包发任何预设**（`temp` 之外一个都没有），也就没有「哪个预设配了 `subagent` 白名单」这回事——能不能拉子智能体，只看对方会话手上有没有 `subagent` 工具（`mps_tool_list` 能看，或者直接问它一句）。
+孩子**继承父会话的预设**，不另挑：`subagent` 没有「换个预设再来」这个参数。
 
 **拆得开吗**：能拆成互不依赖的几块才值得；只能顺着做的，拉子代理只多一层交接。
 
@@ -234,12 +234,12 @@ $env:MEMO_MODULE = '<另一个仓库>\lib\chief\memo.js'; node tools/memo-probe.
 | 情况 | 怎么建议 |
 |---|---|
 | 一件事，一次能做完 | 别拉，让它自己干 |
-| 能拆 2–4 块，都用同一批材料 | 建议拉 1–2 个 `prunus`，材料当共享上下文 |
-| 需要专人盯测试/取样/查证，主线继续走 | 建议拉一个 `begonia` 或 `hydrangea` 做这摊 |
+| 能拆 2–4 块，都用同一批材料 | 建议拉 1–2 个子智能体，材料当共享上下文 |
+| 需要专人盯测试/取样/查证，主线继续走 | 建议拉一个子智能体做这摊 |
 | 要干净的第三方视角（复核、验收、反证） | 别拉，用分支或新会话 |
-| 对方预设拉不了子代理 | 别提，直接给它活 |
+| 对方手上没有 `subagent` 工具 | 别提，直接给它活 |
 
-写法一句话就够：「建议你拉个 `prunus` 子智能体做 X，它能看到你手上的 Y；主线继续做 Z」。
+写法一句话就够：「建议你拉个子智能体做 X，它能看到你手上的 Y；主线继续做 Z」。
 写成"建议"，不要写成"必须"——对方比你更清楚现场。
 
 ---
@@ -253,13 +253,13 @@ $env:MEMO_MODULE = '<另一个仓库>\lib\chief\memo.js'; node tools/memo-probe.
 
 ### 层级刻度（3.1.0：放到 `storages/` 里）
 
-刻度与 `leaderPattern` 都**优先从 `<DSH_HOME>/storages/session-layout.json` 读**，其次才是预设块里 `mps-tools` 的 `config`，最后是默认值：
+刻度与 `leaderPattern` 都**优先从 `<DSH_HOME>/storages/session-layout.json` 读**，其次才是插件 `mps-tools` 的 `config`（本包自己不再写这一层，老 profile 里可能还留着），最后是默认值：
 
 ```json
 { "rootLevel": 3, "leaderPattern": "lead" }
 ```
 
-优先级：**`session-layout.json` > 预设块 config > 默认值**。文件**每次算层高时重读**（跟 `temp-sweep.json` 同一套），改完不用重启宿主。读失败、JSON 坏了、`rootLevel` 不在 1–9 之内、`leaderPattern` 不是能编译的字符串，都只记一条 warn 然后回落 config／默认值，不会挡住启动。`-1` 与 `12` 这种是打错字，回落；**`0` 也不是合法刻度**——只有主脑能读 0，而它读 0 靠的是身份，不是配置。`leaderPattern` 默认 `"lead"`，按**大小写不敏感的正则**匹配 `sessionId` 或标题，任一命中即算。
+优先级：**`session-layout.json` > 插件 config > 默认值**。文件**每次算层高时重读**（跟 `temp-sweep.json` 同一套），改完不用重启宿主。读失败、JSON 坏了、`rootLevel` 不在 1–9 之内、`leaderPattern` 不是能编译的字符串，都只记一条 warn 然后回落 config／默认值，不会挡住启动。`-1` 与 `12` 这种是打错字，回落；**`0` 也不是合法刻度**——只有主脑能读 0，而它读 0 靠的是身份，不是配置。`leaderPattern` 默认 `"lead"`，按**大小写不敏感的正则**匹配 `sessionId` 或标题，任一命中即算。
 
 > **不要再改包里的 `cordis.patch.yml`。** 那个文件属于包，升级就换，写在里面的偏好会被覆盖——这正是 3.1.0 把刻度搬出来的原因。发布包里的 `rootLevel` 只剩「默认值」这一层含义。
 
@@ -268,9 +268,9 @@ $env:MEMO_MODULE = '<另一个仓库>\lib\chief\memo.js'; node tools/memo-probe.
 关系图的配色也按这个刻度走（3.1.0）：<span>0 橙 `#d97757`</span> / 1 紫 `#9B72CB` / 2 蓝 `#6a9bcc` / 3 绿 `#10A37F` / 4 及以后灰 `#b0aea5`；节点大小同理。以前按预设名配色，而那张表认的四个预设 3.0.0 已经不存在，所以全是灰。`/meru-graph/sessions` 的每一行同时给三个数，含义各不相同：`rank` = 层级刻度（与 `mps_memo` 头部的 `level` 同值，0 / 1 / 3…，用来取色和排序）；`depth` = 距本树根的代数（根是 0，子的子就是 2，**不是**层高，不要拿它当 level 用）；`level` = 画树用的列号（每棵树自 1 起，`level === 1` 用来找根）。三个字段别混。
 - **每棵树互不相干，且每行都恰好属于一棵树。** 没有 `createdBy` 的行（手开的会话、作者已经被宿主删掉的行、`mps_set_info` 里 `leader: null` 的行）就是它自己那棵树的根——不再有"树外"这个状态，`leader` 只有两种值：上级 sessionId 或空字符串（根）。
 - **可见性（2.9.0 起默认 `all`）：每个会话都能看见名册上的每一行。** 层级照算，但它只回答"谁坐在谁下面"，不再决定你能看见谁。**这不是疏忽，是决定**：窄规则下人们真正需要的会话常常是另一棵树上的兄弟，而那时没有任何办法把它们要出来。
-- **要回到窄规则就配 `listVisibility: 'hierarchy'`。** 那时可见性 = 自己的子树 ∪ 所有层高比自己小的行 ∪ 所有树的根：往上能看到整条链，往下只能看到自己的枝，同层的兄弟和别人的子树都看不到；读不到自己那一行则返回空表。**没有一个预设能看全部**——六官也只看自己的子树加头上那条链。
+- **要回到窄规则就配 `listVisibility: 'hierarchy'`。** 那时可见性 = 自己的子树 ∪ 所有层高比自己小的行 ∪ 所有树的根：往上能看到整条链，往下只能看到自己的枝，同层的兄弟和别人的子树都看不到；读不到自己那一行则返回空表。**没有一个会话能看全部**——最上面的那条链也只是「自己的子树 ∪ 头上那条链」。
 - **`mps_memo` 和 `mps_list` 用同一个函数算层高与可见范围。** `mps_list` 不发布 `level`（1.3.4 起），层高只在 `mps_memo` 的头部里读。
-- **主脑判定不认预设名，只认清单。** 顺序是：① `mainbrain.json` 指针（插件 config 显式给了 `mainBrainId` 时以 config 为准）→ ② `mainBrainPresets`（config，默认 `wisteria`）里按顺序第一个花名册在岗的预设 → ③ 都没有就报错，`note` 里说清"既没有指针、清单里的预设也都不在岗"，并列出在岗候选。
+- **主脑判定不认预设名，只认清单。** 顺序是：① `mainbrain.json` 指针（插件 config 显式给了 `mainBrainId` 时以 config 为准）→ ② `mainBrainPresets`（config，**3.34.7 起默认空表**；六官删掉后不再有可回退的预设）里按顺序第一个花名册在岗的预设 → ③ 都没有就报错，`note` 里说清"既没有指针、清单里的预设也都不在岗"，并列出在岗候选。
 - **真实分布要照实看。** 复核时的花名册是 3 棵树、39 行，深度只有 0/1/2 三档。按 3.2.3 的规则：主脑读 0，它的直属读 1、孙 2；四个 `*-lead` 的树根读 1、它们的直属读 2；不含 lead 的那棵树是 3 / 4 / 5。改 `rootLevel` 只挪「其余一切」那一条，树形一条都不变。
 
 > **升级提醒（2.3.0 → 2.4.0）**：旧的定级规则已整个删除，**没有等价物**；升级后所有会话的层高会集体重算（原读 1 的 chief 根现在读 3）；`rootLevel: 1` 只压数字不改形状。**如果你的脚本或自动化按 level 做判断，升级后要重新核一遍。**
@@ -403,8 +403,10 @@ if (!mem.bootSwept) { mem.bootSwept = true; void sweep(); }
 **审批人指针**（3.27.0 新增）放在 `<DSH_HOME>/session-core/approver.json`，和主脑指针 `mainbrain.json` 并排：
 
 ```json
-{ "approverId": "session-auditor-begonia-lead", "timeoutMs": 600000, "enabled": true }
+{ "approverId": "session-auditor-lead", "timeoutMs": 600000, "enabled": true }
 ```
+
+（`approverId` 取任意一个会话的 sessionId；六官时代那些 `session-*-begonia-lead` 之名的会话已随预设删除，别再照抄旧 id。）
 
 - 指针存在时**覆盖** `rules.json` 里的 `approvers` / `timeoutMs`；`enabled: false` 等于关掉第二级（只剩规则 + 弹窗）。指针缺失、或者 JSON 写坏了，一律退回 `rules.json`，规则层照旧生效——**写坏指针不会把审批整个关掉**。
 - 改动即时生效：规则、审计、指针三个文件都是 200ms 防抖热重载，不用重启宿主。
@@ -582,14 +584,14 @@ if (!mem.bootSwept) { mem.bootSwept = true; void sweep(); }
 
 ## 十、给自己写技能
 
-包里不带任何起步技能（3.19.0 起）：原先随包的那份手册已移为仓库里的 `docs/lead-init.md`（第一次用 Meru 预设时怎么建各预设自己的 soul、怎么收工具面）。其余技能是这台机器上的东西，由你自己按需写、自己维护。
+包里不带任何起步技能（3.19.0 起）：原先随包的那份手册已移为仓库里的 `docs/lead-init.md`（第一次接手机器时怎么给各职位建自己的 soul、怎么收工具面）。其余技能是这台机器上的东西，由你自己按需写、自己维护。
 
-### 工具面要定期收整（主脑协调 begonia 做）
+### 工具面要定期收整（主脑卡协调审计职位做）
 
-工具面 = 一个会话不开任何按需组时直接看得见的工具，由 `tool-manager.json` 里该预设的 `disabled` + `groups` 决定；没列进去的 = 常驻。装了新插件它会悄悄变肥，而真正每轮都用的那几个可能藏在按需组里。**建议每两周一次**，流程与坑在下面这几步里，这里只说分工：
+工具面 = 一个会话不开任何按需组时直接看得见的工具，由工具面配置（`tool-manager.json` 的 `disabled` + `groups`）决定；没列进去的 = 常驻。装了新插件它会悄悄变肥，而真正每轮都用的那几个可能藏在按需组里。**建议每两周一次**，流程与坑在下面这几步里，这里只说分工——**角色现在由「职位（positions）」承担，与预设无关**（六官预设已在 3.34.7 删除，但六张职位卡的 id 还是 `wisteria` / `mutabilis` / `orchid` / `hydrangea` / `begonia` / `prunus`）：
 
-- **主脑（`wisteria`）**：定节奏、发体检、点头。不要自己改 `tool-manager.json`。
-- **审计（`begonia`）**：发问卷（固定格式：`常驻没用=…；按需常用=…；缺=…；备注=一句话`）、收回复、只对「同一预设下两票以上」的结论动手、跑策略校验、**先把备份路径 + sha256 + 草案给主脑看再写**、记账本。
+- **主脑卡（`wisteria` 职位卡）**：定节奏、发体检、点头。不要自己改 `tool-manager.json`。
+- **审计职位（`begonia` 职位卡）**：发问卷（固定格式：`常驻没用=…；按需常用=…；缺=…；备注=一句话`）、收回复、只对「同一职位下两票以上」的结论动手、跑策略校验、**先把备份路径 + sha256 + 草案给主脑看再写**、记账本。
 - **各常驻会话**：只回那段文本，不改文件。
 - 三条铁律：`disabled` 一个字不改（禁用 ≠ 按需）；组的 `patterns` 不得撞 `disabled`（别用 `univer_*` 通配，展开成确切名单）；「缺」这一栏只记不造，造工具另开任务。
 - 生效要重载或重启（`ToolManagerConfigStore` 只在构造时读一次文件），合并到下一次重启窗口。
@@ -669,7 +671,7 @@ Configuration is not migrated between versions: a key that changed name is simpl
 - 工具：`C:\Meru\Shared\scripts\publish-preset.ps1`，支持 `-DryRun` 预演与 `-TmpDir` 指定临时目录。它自带 `whoami` 校验、pack 后算 sha256+sha512、检查 tarball 无 `test/`、发布后回拉 registry 比 integrity。
 - 门槛（少一条别发）：版本号真升；`CHANGELOG.md` 有条目；tarball 内无 `test/`、无凭据、无探针残留、**不许出现 `skills/`**（3.19.0 起技能根只保留 DSH 官方那一份；`tools/precheck-publish.mjs` 会把 `package/skills/` 任何条目判违规）；报告写清字节数、条目数、sha256、shasum。
 - 发布后：回拉 registry 校验 `dist.integrity` 与 `dist.shasum` 与本地一致，把结果贴进报告。失败不许换版本号重发掩盖——先报卡在哪。
-- 留档：仓库 `dist/` 只放当前版本的 tgz（`.gitignore` 已不再忽略它，发完跟着提交），历史版本一律放 `C:\Meru\WorkSpace\DeveloperPrunus\Plugins\dist\`——仓库不背 500 KB × N 的历史包，留档目录才是全套。
+- 留档：仓库 `dist/` 只放当前版本的 tgz（**注意 `.gitignore:17-18` 仍然忽略 `/*.tgz` 与 `dist/*.tgz`——新包不会自动进 git，要 `git add -f` 显式加**；历史上已经跟踪的那些 tgz 不受 ignore 影响，仍在库里），其余历史版本一律放 `C:\Meru\WorkSpace\DeveloperPrunus\Plugins\dist\`——仓库不背 500 KB × N 的历史包，留档目录才是全套。
 - 装机（写进 profile 的 `node_modules`）归 lead：装机与回滚要绑在知道全部写面的人手上。要装就先备份并贴出备份路径。
 
 **别手搓 `.npmrc`。** 一次错误的 `-replace` 能把整份凭据文件写成 0 字节；用脚本，脚本有尺寸守卫。

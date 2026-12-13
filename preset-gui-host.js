@@ -31,16 +31,20 @@ const POLL_MS = 700;
 /**
  * Candidates used when the preset registry cannot be read. Kept in the order
  * the shipped presets are usually listed, so the form is never empty.
+ *
+ * 3.34.7: this list is the set of presets that actually exist on a desktop
+ * install — the three the Host ships and the profile enables (`standard`,
+ * `ptc`, `minimal`), the Host's registry default (`cordis`), and the one
+ * preset this bundle still defines (`temp`). The six 六官 are gone; listing
+ * them here only offered a user a preset that no longer exists, and the write
+ * would then be refused by the Host's own lookup.
  */
 const FALLBACK_PRESETS = [
+  'standard',
   'cordis',
   'temp',
-  'wisteria',
-  'mutabilis',
-  'orchid',
-  'hydrangea',
-  'begonia',
-  'prunus',
+  'ptc',
+  'minimal',
 ];
 
 /** `<DSH_HOME>`, or `''` when it is unknown — same rule as speak-host.js. */

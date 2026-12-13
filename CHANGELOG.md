@@ -1,3 +1,15 @@
+## 3.34.8
+
+- 新工具 `mps_emoji`：一次调用最多 99 个，同屏至多 37 个、其余排队（队列上限 111，超出丢弃并在回执里报数）。
+  emoji 取值顺序 = 显式 `emoji` → 目标会话标题里的第一个 emoji（整簇，含 ZWJ 序列）→ 十二张脸里随机一张；
+  点一下跳到它代表的会话并就地重弹。`batch` 可一次给多个目标；无参时弹调用者自己。
+  位置每次随机且四周留 5% 不可占（含上浮位移的补偿）；覆盖层不吃指针事件，底下按钮照点；动画 900ms，无 canvas/粒子/音效。
+- 新增宿主钩子 `notifyEmoji()`（`lib/chief/emoji.js`）：其它工具可直接 import 调用来「顺手弹一个」，不必经过工具层。
+- 文案与实现对齐（3.34.7 删六官预设的收尾）：`prompt.js` 里 `mps_new` 默认预设改回 `standard`；
+  `mps_set_info` / `mps_set_preset` / `mps_remove` 三处「Only a workspace leader may call this」改为事实描述（任何会话可调，护栏在目标侧）；
+  `preset-gui-host.js` 的兜底预设清单去掉六个已删的 id，改为 `standard/cordis/temp/ptc/minimal`；README 15 处过时说法同步。
+
+测试 155 文件全绿（新增 `test/chief/emoji.test.mjs` 31 条；工具面 19 → 20）。
 ## 3.34.7
 
 **breaking：六官预设全部删除。** `wisteria` / `mutabilis` / `orchid` / `hydrangea` / `begonia` / `prunus`

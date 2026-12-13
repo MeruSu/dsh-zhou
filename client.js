@@ -2925,6 +2925,105 @@ function speechCacheKey(messageId, voice, model) {
 
   module.exports.focus = Object.freeze({ FOCUS_POLL_MS, FOCUS_FRESH_MS, focusFromBody, focusStep })
 
+  /* 3.34.8 — 弹一个 emoji。
+     `mps_emoji` 把 pop 丢进 Host 的邮箱（`lib/chief/emoji.js`），这半边轮询
+     `GET /dsh-zhou/emoji` 取走，画在一层全屏覆盖层上。层本身
+     `pointer-events: none`，只有 emoji 自己把指针收回来 —— 用户要点的按钮
+     一个都不能被挡。
+     同屏最多 37 个，其余排队（上限 111）；再多的丢掉，丢了多少由 Host 的
+     回执负责报。没有 canvas、没有粒子、没有声音：弹入 + 轻微上浮，900ms 内
+     淡出，同屏多个各算各的计时。 */
+  const EMOJI_POLL_MS = 1500
+  const EMOJI_FRESH_MS = 30000
+  const EMOJI_ON_SCREEN = 37
+  const EMOJI_CARRY = 111
+  const EMOJI_LIFE_MS = 900
+  const EMOJI_SIZE = 56
+  const EMOJI_EDGE = 0.05
+  /* 关键帧末段把整只往上带 26px，这 26px 要从可落点里先扣掉。 */
+  const EMOJI_RISE = 26
+
+  /* 回应里的每一项都过一遍类型：Host 只承诺 `emoji` 是字符串，其余字段缺了
+     就当没有，绝不让一个坏字段把整批 pop 扔掉。 */
+  const emojiFromBody = (body) => {
+    const items = body && typeof body === 'object' && Array.isArray(body.items) ? body.items : []
+    const out = []
+    for (const item of items) {
+      if (!item || typeof item !== 'object') continue
+      if (typeof item.emoji !== 'string' || item.emoji === '') continue
+      out.push({
+        seq: typeof item.seq === 'number' && Number.isFinite(item.seq) ? item.seq : 0,
+        sessionId: typeof item.sessionId === 'string' ? item.sessionId : '',
+        emoji: item.emoji,
+        at: typeof item.at === 'number' && Number.isFinite(item.at) ? item.at : 0,
+      })
+    }
+    return out
+  }
+
+  /* 落点：四周各留 5% 不占，再减掉 emoji 自己的尺寸，所以整只落在
+     [5vw, 95vw - w] × [5vh, 95vh - h] 里，不贴边也不溢出。竖直方向还要多扣
+     掉动画末段上浮的 EMOJI_RISE —— 动画会把整只往上带，不留出这段的话，最小
+     的那些窗口里浮动中的 emoji 会越过 5% 线。窗口窄到两个 5% 加一个 emoji 都
+     放不下时退回余量 0，宁可压边也不画到窗外。 */
+  const emojiSpot = ({ width, height, size = EMOJI_SIZE, edge = EMOJI_EDGE, rise = EMOJI_RISE, random = Math.random }) => {
+    const w = Number.isFinite(width) && width > 0 ? width : 0
+    const h = Number.isFinite(height) && height > 0 ? height : 0
+    const lift = Number.isFinite(rise) && rise > 0 ? rise : 0
+    const spanX = w * (1 - 2 * edge) - size
+    const roomY = h * (1 - 2 * edge) - size
+    /* 余量本来就不够时不扣上浮：小窗口里再扣 26px 只会把落点推得更靠下。 */
+    const useLift = roomY > lift ? lift : 0
+    const spanY = roomY - useLift
+    return {
+      left: Math.round(w * edge + (spanX > 0 ? random() * spanX : 0)),
+      top: Math.round(h * edge + useLift + (spanY > 0 ? random() * spanY : 0)),
+    }
+  }
+
+  /* 一批 pop 进来，几个能立刻上屏、几个排队、几个只能丢。数字与 Host 邮箱
+     同一套（37 / 111），只是从页面这一侧重新算一遍。 */
+  const emojiPlan = ({ incoming, live = 0, waiting = 0, liveMax = EMOJI_ON_SCREEN, waitingMax = EMOJI_CARRY }) => {
+    const total = Number.isFinite(incoming) && incoming > 0 ? Math.floor(incoming) : 0
+    const start = Math.min(total, Math.max(0, liveMax - live))
+    const rest = total - start
+    const wait = Math.min(rest, Math.max(0, waitingMax - waiting))
+    return { start, wait, drop: rest - wait }
+  }
+
+  /* 一拍轮询，外面的东西全部注入，好让测试驱动：没有定时器、没有真 fetch、
+     没有真窗口。返回新的水位线。 */
+  const emojiStep = async ({ fetchImpl, now, visibility, lastSeq = 0 }) => {
+    if (visibility !== 'visible') return { entries: [], lastSeq }
+    let body
+    try {
+      const response = await fetchImpl('/dsh-zhou/emoji', { cache: 'no-store' })
+      body = response && response.ok === true ? await response.json() : null
+    } catch (error) {
+      console.warn('dsh-zhou: emoji poll failed', error)
+      return { entries: [], lastSeq }
+    }
+    const all = emojiFromBody(body)
+    const fresh = all.filter((entry) => entry.at === 0 || now - entry.at <= EMOJI_FRESH_MS)
+    const seen = all.length > 0 ? all[all.length - 1].seq : lastSeq
+    return { entries: fresh, lastSeq: seen }
+  }
+
+  module.exports.emoji = Object.freeze({
+    EMOJI_POLL_MS,
+    EMOJI_FRESH_MS,
+    EMOJI_ON_SCREEN,
+    EMOJI_CARRY,
+    EMOJI_LIFE_MS,
+    EMOJI_SIZE,
+    EMOJI_EDGE,
+    EMOJI_RISE,
+    emojiFromBody,
+    emojiSpot,
+    emojiPlan,
+    emojiStep,
+  })
+
     module.exports.inject = ['slots', 'uiWorkspace', 'remote']
     module.exports.apply = (ctx) => {
       /* 3.31.1 — registered before every service check below: following the Session
@@ -2947,6 +3046,128 @@ function speechCacheKey(messageId, voice, model) {
         }).then((next) => { focusLastAt = next.lastAt })
       }
       window.setInterval(focusTick, FOCUS_POLL_MS)
+
+      /* ---------- 3.34.8 弹 emoji：一层不动指针的覆盖层 ---------- */
+      const EMOJI_STYLE_ID = 'dshz-emoji-style'
+      const EMOJI_CSS = [
+        '.dshz-emoji-layer{position:fixed;inset:0;z-index:9000;pointer-events:none;overflow:hidden}',
+        '.dshz-emoji{position:fixed;font-size:' + EMOJI_SIZE + 'px;line-height:1;pointer-events:auto;cursor:pointer;'
+          + 'user-select:none;-webkit-user-select:none;will-change:transform,opacity;'
+          + 'animation:dshz-emoji-pop ' + EMOJI_LIFE_MS + 'ms cubic-bezier(.22,1,.36,1) forwards;'
+          + 'filter:drop-shadow(0 6px 10px rgba(15,23,42,.18))}',
+        '@keyframes dshz-emoji-pop{0%{opacity:0;transform:scale(.2) translateY(6px)}'
+          + '18%{opacity:1;transform:scale(1.12) translateY(-8px)}'
+          + '38%{opacity:1;transform:scale(1) translateY(-12px)}'
+          + '70%{opacity:1;transform:scale(1.02) translateY(-18px)}'
+          + '100%{opacity:0;transform:scale(.98) translateY(-26px)}}',
+        '@media (prefers-reduced-motion:reduce){.dshz-emoji{animation-duration:600ms}}',
+      ].join('\n')
+
+      let emojiStyleNode
+      const ensureEmojiStyle = () => {
+        if (emojiStyleNode && emojiStyleNode.isConnected) return
+        let node = document.getElementById(EMOJI_STYLE_ID)
+        if (!node) {
+          node = document.createElement('style')
+          node.id = EMOJI_STYLE_ID
+          node.textContent = EMOJI_CSS
+          document.head.append(node)
+        }
+        emojiStyleNode = node
+      }
+
+      let emojiLayer
+      const emojiLayerOf = () => {
+        if (emojiLayer && emojiLayer.isConnected) return emojiLayer
+        ensureEmojiStyle()
+        if (!document.body) return undefined
+        const layer = document.createElement('div')
+        layer.className = 'dshz-emoji-layer'
+        layer.setAttribute('aria-hidden', 'true')
+        document.body.append(layer)
+        emojiLayer = layer
+        return layer
+      }
+
+      const emojiLive = new Set()
+      const emojiWaiting = []
+
+      /* 点一下就是"去这个会话"：走侧栏同一个门（`uiWorkspace.openSession`，
+       * 本文件已经在 focus 与图球两处这么用）。点到的正是当前会话时它是空
+       * 操作，所以"点自己只重弹"不需要额外判断。 */
+      const emojiOpenSession = (sessionId) => {
+        if (typeof sessionId !== 'string' || sessionId === '') return
+        let workspace
+        try { workspace = ctx.get('uiWorkspace') } catch (error) { workspace = undefined }
+        if (!workspace || typeof workspace.openSession !== 'function') return
+        try { workspace.openSession(sessionId) } catch (error) { console.warn('dsh-zhou: openSession failed', error) }
+      }
+
+      const emojiDrain = () => {
+        while (emojiLive.size < EMOJI_ON_SCREEN && emojiWaiting.length > 0) emojiSpawn(emojiWaiting.shift())
+      }
+
+      /* 摘掉一只。返回它是不是真的在屏上 —— 动画结束和点击可能同时到，只有
+         第一个算数，第二个不能再去补位一次。 */
+      const emojiDrop = (node) => {
+        if (!emojiLive.delete(node)) return false
+        if (node.parentNode) node.parentNode.removeChild(node)
+        return true
+      }
+
+      const emojiFinish = (node) => { if (emojiDrop(node)) emojiDrain() }
+
+      const emojiSpawn = (entry) => {
+        if (!entry || typeof entry.emoji !== 'string' || entry.emoji === '') return
+        /* 37 是硬上限：任何一条路径（轮询、排队补位、点击重弹）都过这一关。 */
+        if (emojiLive.size >= EMOJI_ON_SCREEN) { emojiWaiting.push(entry); return }
+        const layer = emojiLayerOf()
+        if (!layer) return
+        const node = document.createElement('div')
+        node.className = 'dshz-emoji'
+        node.textContent = entry.emoji
+        node.title = entry.sessionId === '' ? entry.emoji : '跳到这个会话'
+        const spot = emojiSpot({ width: window.innerWidth, height: window.innerHeight })
+        node.style.left = spot.left + 'px'
+        node.style.top = spot.top + 'px'
+        node.addEventListener('animationend', () => emojiFinish(node))
+        node.addEventListener('click', (event) => {
+          if (event && typeof event.stopPropagation === 'function') event.stopPropagation()
+          /* 先摘掉自己（不补位），再跳到目标会话，最后把这一只重弹一次 ——
+             所以重弹总是立刻发生在它原来的位置上，不会排到队尾。 */
+          emojiDrop(node)
+          emojiOpenSession(entry.sessionId)
+          emojiSpawn({ sessionId: entry.sessionId, emoji: entry.emoji })
+          emojiDrain()
+        })
+        emojiLive.add(node)
+        layer.append(node)
+      }
+
+      /* 一批 pop 进页面：能上屏的先上屏，剩下的排队，两处都满了就丢。丢掉的
+       * 数量只用一条 warn 记一下 —— 用户看不见的东西不值得弹个窗去解释。 */
+      const emojiAccept = (entries) => {
+        if (!Array.isArray(entries) || entries.length === 0) return
+        let dropped = 0
+        for (const entry of entries) {
+          const plan = emojiPlan({ incoming: 1, live: emojiLive.size, waiting: emojiWaiting.length })
+          if (plan.start > 0) emojiSpawn(entry)
+          else if (plan.wait > 0) emojiWaiting.push(entry)
+          else dropped += 1
+        }
+        if (dropped > 0) console.warn(`dsh-zhou: dropped ${dropped} emoji pop(s) — ${EMOJI_ON_SCREEN} on screen and ${EMOJI_CARRY} already waiting`)
+      }
+
+      const emojiTick = () => {
+        emojiStep({
+          fetchImpl: (input, init) => fetch(input, init),
+          now: Date.now(),
+          visibility: document.visibilityState,
+        }).then((next) => { if (next.entries.length > 0) emojiAccept(next.entries) })
+      }
+      /* 和 focus 一样挂在页面上而不是组件上：弹一个 emoji 与 slots、React、
+       * 图都没有关系，所以定时器必须排在下面那几个 return 之前。 */
+      window.setInterval(emojiTick, EMOJI_POLL_MS)
       const slots = ctx && ctx.get ? ctx.get('slots') : undefined
       diag('apply', { hasSlots: String(Boolean(slots)), inject: String(typeof (slots && slots.inject)) })
       if (!slots || typeof slots.register !== 'function') { console.warn('dsh-zhou: slots service unavailable'); return }

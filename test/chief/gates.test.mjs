@@ -5,7 +5,7 @@
 // branch. That meant a Session on a built-in preset (standard / ptc / minimal)
 // got `unknown tool mps_memo` — the tool was never registered for it at all.
 //
-// Now every preset registers the same nineteen tools. Who may act on whom is
+// Now every preset registers the same twenty tools. Who may act on whom is
 // decided inside each tool's execute (E_NOT_CHIEF, E_SETINFO_NOT_CHIEF, …), not
 // by hiding the tool. This file pins that down: one surface, one audience.
 
@@ -51,6 +51,7 @@ const visible = (regs, preset) => regs
   .sort();
 
 const ALL = [
+  'mps_emoji',
   'mps_expand',
   'mps_find',
   'mps_handover',
@@ -72,12 +73,12 @@ const ALL = [
   'mps_wait',
 ].sort();
 
-test('every preset sees the same nineteen tools — no preset gate', () => {
+test('every preset sees the same twenty tools — no preset gate', () => {
   const regs = register();
   for (const preset of ['wisteria', 'prunus', 'temp', 'standard', 'cordis', 'scholar', 'modeling', 'unknown']) {
     assert.deepEqual(visible(regs, preset), ALL, `${preset} must see every mps_* tool`);
   }
-  assert.equal(ALL.length, 19);
+  assert.equal(ALL.length, 20);
 });
 
 test('a Session with no readable preset still gets the whole surface', () => {
@@ -94,6 +95,6 @@ test('a Session with no readable preset still gets the whole surface', () => {
 
 test('every tool is registered exactly once and none is left unregistered', () => {
   const regs = register();
-  assert.equal(regs.length, 19);
+  assert.equal(regs.length, 20);
   assert.deepEqual(regs.map((entry) => entry.name).sort(), ALL);
 });
