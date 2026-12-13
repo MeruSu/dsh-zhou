@@ -1388,7 +1388,14 @@ window.__ModuleLoader__.load({
         const nestedAlt = pick(session.sessionId)
         if (nestedAlt !== '') return nestedAlt
       }
-      return pick(props.id)
+      /* Replacing the kernel's own preset cell passes whatever that cell was given;
+         in the shipped build that is not always a Session prop, so keep looking. */
+      const conversation = props.conversation
+      if (conversation && typeof conversation === 'object') {
+        const nested = pick(conversation.sessionId) || pick(conversation.id)
+        if (nested !== '') return nested
+      }
+      return pick(props.id) || pick(props.sessionKey) || pick(props.key)
     }
 
     module.exports.presetSwitch = Object.freeze({
@@ -1876,7 +1883,10 @@ window.__ModuleLoader__.load({
           return () => clearTimeout(timer)
         }, [toast])
 
-        if (sessionId === '') return null
+        /* The chip stays visible even without a Session id: a cell that renders
+           nothing is reported as inactive, which reads exactly like a missing
+           registration. Disabled is honest; invisible is not. */
+        const noSession = sessionId === ''
 
         const showToast = (kind, text, title) => setToast({ kind, text, title: title || '' })
 
@@ -1995,10 +2005,10 @@ window.__ModuleLoader__.load({
 
         return e('span', { className: 'mpsw', ref: rootRef },
           e('button', {
-            type: 'button', className: 'mpsw-btn', title: '切换预设',
+            type: 'button', className: 'mpsw-btn', title: noSession ? '先打开一个会话' : '切换预设',
             'aria-label': '切换预设', 'aria-haspopup': 'menu',
             'aria-expanded': open ? 'true' : 'false',
-            disabled: pending, 'aria-busy': pending ? 'true' : 'false',
+            disabled: pending || noSession, 'aria-busy': pending ? 'true' : 'false',
             onClick: toggle,
           }, e('span', { className: 'mpsw-icon' }, e(PresetSwapIcon, null))),
           panel,

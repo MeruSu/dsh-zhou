@@ -1,3 +1,10 @@
+## 3.32.5 — 2026-12-13
+
+### 修：预设胶囊占住宿主那格后整格变 inactive（组件没渲染出节点）
+
+- 3.32.4 接管 `agent-preset` 之后，线上槽位树里这一格从 `active: true` 变成 `active: false`——说明被换进去的组件这次没渲染出任何节点，宿主把它算作空格子。
+- `PresetSwitch` 去掉 `if (sessionId === '') return null` 这条早退；拿不到会话 id 时仍然画那颗按钮，只是 `disabled`，`title` 写「先打开一个会话」。渲染出节点是它出现在界面上的前提，禁用比隐身诚实。
+- `presetSessionIdFromProps` 多认几个来源：`props.conversation.sessionId/id`、`props.sessionKey`、`props.key`。接管的是宿主自己的格子，那一格给的 props 不保证就是标准 Session 项。
 ## 3.32.4 — 2026-12-13
 
 ### 修：预设切换胶囊装上去仍不出现（原来注册在不会激活的座位上）
