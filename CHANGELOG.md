@@ -1,3 +1,12 @@
+## 3.32.11 — 2026-12-13
+
+### 修：新装工具不进组，全部掉进常驻
+
+- 新增 `lib/position/autogroup.js`：前缀优先（`mst_cut_check` → `mst*`），没有前缀再看来源插件，两者都没有才落单工具 global 组。组写进共享的 `groups.json`，每组只建一次。
+- `lib/position/index.js` 在工具表稳定后（不是 `tools/change` 监听体里，避免和 `restrict` 递归）做一次归组；`tools/change` 只排一个 500ms 的定时器。
+- 已有卡片里那些「`base` 且没有组」的行按归属组迁到 `不常用组`，行只写 `group: <组 id>` 不再钉死工具；四个管理工具保持常驻，否则看不到改表的入口。
+- `test/chief/autogroup.test.mjs` 新增 5 条；全量 `node run-shards.mjs 4` → 153 文件全绿。
+
 ## 3.32.5 — 2026-12-13
 
 ### 修：预设胶囊占住宿主那格后整格变 inactive（组件没渲染出节点）
