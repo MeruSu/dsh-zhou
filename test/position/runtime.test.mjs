@@ -189,6 +189,20 @@ test('a session with no binding runs as the Temp card', () => {
   assert.equal(agent.ctx.scope.restrictRules.length, 0, 'no filter at all, because an empty allow would hide everything')
 })
 
+test('a bound position with an empty sheet narrows nothing', () => {
+  // 验收第 6 条：表被清空、或某个职位的 `table` 是空数组时，结果必须是
+  // 「全部可见」，不是「全不可见」。一张写坏的表不能把会话弄瞎。
+  const agent = fakeAgent('s1')
+  const store = fakeStore()
+  store.positions.get('p1').table = []
+  const runtime = new PositionRuntime({ readStore: () => store })
+  runtime.install(agent, deps(agent))
+
+  const refreshed = runtime.refresh(agent, deps(agent))
+  assert.equal(refreshed.unrestricted, true, 'an empty sheet means no narrowing')
+  assert.equal(agent.ctx.scope.restrictRules.length, 0, 'no filter is installed at all')
+})
+
 test('uninstall drops the filter and the bookkeeping', () => {
   const agent = fakeAgent('s1')
   let disposed = 0
