@@ -169,7 +169,12 @@ test('a tool the Host registers later is invisible until it is filed', () => {
 test('a surface that would be empty is expressed as deny, because an empty allow fails', () => {
   const agent = fakeAgent('s1')
   const onlyDisabled = [{ name: 'mcp__off__quiet' }]
-  const runtime = new PositionRuntime({ readStore: () => fakeStore({ surface: 'meru-enhanced' }) })
+  // The card itself must have nothing usable in it: since 3.36.3 the sheet's own
+  // rows feed the classification, so a card carrying a `base` row would make
+  // that row visible and the surface would no longer be empty.
+  const store = fakeStore({ surface: 'meru-enhanced' })
+  store.positions.get('p1').table = [makeRow({ tool: 'mcp__off__quiet', tier: 'disabled' })]
+  const runtime = new PositionRuntime({ readStore: () => store })
   const localDeps = { ...deps(agent), schemasOf: () => onlyDisabled }
   runtime.install(agent, localDeps)
 
