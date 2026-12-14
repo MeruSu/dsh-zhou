@@ -29,7 +29,7 @@ const schema = (name, description = name + ' does a thing') => ({
 const tool = (name, plugin = 'dsh-someone') => ({ name, plugin, schema: schema(name) })
 
 const TOOLS = [
-  tool('bash', '@deepseek-ai/dsh-tool-bash'),
+  tool('pwsh', '@deepseek-ai/dsh-tool-pwsh'),
   tool('mcp__writer__write', '@deepseek-ai/dsh-mcp-client'),
   tool('mcp__merumem__recall', '@deepseek-ai/dsh-mcp-client'),
   tool('mcp__merumem__remember', '@deepseek-ai/dsh-mcp-client'),
@@ -40,10 +40,10 @@ const TOOLS = [
 ]
 
 // The sheet: one row per tool, `tier` decides the bucket, `group` is the only
-// thing that names a group. `bash` sits in `disabled` on purpose — a Host tool
+// thing that names a group. `pwsh` sits in `disabled` on purpose — a Host tool
 // must survive that row.
 const TABLE = [
-  makeRow({ tool: 'bash', tier: 'disabled' }),
+  makeRow({ tool: 'pwsh', tier: 'disabled' }),
   makeRow({ tool: 'mcp__writer__write', tier: 'base' }),
   makeRow({ tool: 'mcp__merumem__recall', group: 'g-mem', groupDescription: '记忆 MCP', tier: 'baseGroups' }),
   makeRow({ tool: 'mcp__merumem__remember', group: 'g-mem', groupDescription: '记忆 MCP', tier: 'baseGroups' }),
@@ -76,8 +76,8 @@ const classify = (position = POSITION, tools = TOOLS) => classifyTools(tools, po
 /* -------------------------------------------------------------- host tools */
 
 test('a tool is a Host tool when it is not mcp__* and does not come from the MCP client', () => {
-  assert.equal(isHostTool({ name: 'bash', plugin: '@deepseek-ai/dsh-tool-bash' }), true)
-  assert.equal(isHostTool({ name: 'bash' }), true)
+  assert.equal(isHostTool({ name: 'pwsh', plugin: '@deepseek-ai/dsh-tool-pwsh' }), true)
+  assert.equal(isHostTool({ name: 'pwsh' }), true)
   assert.equal(isHostTool({ name: 'mcp__merumem__recall', plugin: '@deepseek-ai/dsh-mcp-client' }), false)
   assert.equal(isHostTool({ name: 'mcp__weird__thing', plugin: 'dsh-someone' }), false, 'the mcp__ prefix alone is enough')
   assert.equal(isHostTool({ name: 'x', plugin: '@deepseek-ai/dsh-mcp-client' }), false, 'the source alone is enough')
@@ -87,10 +87,10 @@ test('a tool is a Host tool when it is not mcp__* and does not come from the MCP
 
 test('Host tools stay visible even when the position lists them as disabled', () => {
   const out = classify()
-  assert.ok(out.host.includes('bash'), 'bash is a Host tool')
-  assert.ok(!out.disabled.includes('bash'), 'a disabled row naming a Host tool is ignored')
+  assert.ok(out.host.includes('pwsh'), 'pwsh is a Host tool')
+  assert.ok(!out.disabled.includes('pwsh'), 'a disabled row naming a Host tool is ignored')
   const visible = visibleToolNames(out, NONE, POSITION)
-  assert.equal(visible.has('bash'), true)
+  assert.equal(visible.has('pwsh'), true)
 })
 
 /* ------------------------------------------------------------ classifying */
@@ -101,7 +101,7 @@ test('classifyTools partitions the registry, and each tool lands in exactly one 
   const flat = buckets.flat()
   assert.equal(new Set(flat).size, flat.length, 'no tool appears twice')
   assert.deepEqual([...flat].sort(), TOOLS.map((entry) => entry.name).sort(), 'every registered tool is classified')
-  assert.deepEqual(out.host, ['bash'])
+  assert.deepEqual(out.host, ['pwsh'])
   assert.deepEqual(out.always, ['mcp__writer__write'], 'base outranks the group that also claims it')
   assert.deepEqual(out.disabled, ['mcp__off__quiet'])
   assert.deepEqual(out.ungrouped, ['mcp__lone__ping'], 'nothing selected claims it')
@@ -128,14 +128,14 @@ test('a position without a sheet still runs on the old group library', () => {
     id: 'old',
     label: '旧职位',
     tiers: {
-      base: ['bash'],
+      base: ['pwsh'],
       baseGroups: ['g-mem'],
       more: ['g-code', 'g-slow'],
       disabled: ['mcp__off__quiet'],
     },
   }
   const out = classifyTools(TOOLS, legacy, GROUPS)
-  assert.deepEqual(out.host, ['bash'], 'a Host tool is host before it is base')
+  assert.deepEqual(out.host, ['pwsh'], 'a Host tool is host before it is base')
   assert.deepEqual(out.always, [], 'the migrated sheet keeps base empty here')
   assert.ok(out.gated.some((entry) => entry.name === 'mcp__merumem__remember' && entry.groupId === 'g-mem'), 'a prefix group gates what it matches')
   assert.ok(out.gated.some((entry) => entry.name === 'mcp__serena__find' && entry.groupId === 'g-code'))

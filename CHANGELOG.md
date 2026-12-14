@@ -1,3 +1,20 @@
+## 3.36.0
+
+- 修 0.3.0-rc.2 下「禁用档对插件工具完全无效」：新内核不再上报条目的 `plugin` 字段，
+  原判据（非 `mcp__*` 且非 MCP 客户端来源即 Host 工具）把一切插件工具都算成 Host，
+  `disabled` 行被静默忽略。判据改为「显式白名单」：`lib\position\host-tools.js` 的
+  `BUILTIN_HOST_TOOLS` 逐名列出 Host 自带工具，命中即为 Host（永不禁用、永远可见），
+  其余一切（含本插件、第三方插件、MCP）走四档。不看挂载顺序、不拍快照。
+- 自锁：`mps_tool_list` / `mps_tool_root` / `mps_info` 写死在 Host 白名单里，配置删不掉——
+  表写坏时它们是唯一恢复入口。
+- 回滚开关：`hostToolsMode: "auto" | "mcp-only"`（默认 auto）。`mcp-only` 恢复 3.35.0 行为，
+  改一行配置 + 重启即可，不需要换包。`hostTools: []` 只能加名字，不能删。
+- 修 `classifyTools` / `isHostTool` 的签名：Host 名单经 `deps` 传入运行时，
+  `install` / `refresh` / `applyLoad` 三处读表用同一份判据。
+- 新增 skill：子智能体继承父职位（`lib\position\inherit.js`）：子会话无绑定则复制父的职位，
+  父为 Temp 时子会话进待清理表，子已绑不覆盖；父卡不存在或座位满只 warn，不中断创建。
+  入口两处：`session/created`（header 带 parentSession）与 `agent/created`（roster createdBy），
+  另留一次 `agent/pre-step` 重试窗口（子会话首次落步前），其余情况不轮询。
 ## 3.35.0
 
 - **Temp 职位进清理表**：`temp-pending.json` 新增理由 `position-temp`。会话**从非 temp 改绑到 temp 职位的那一刻**入表；改绑离开时**只摘 `position-temp` 那一行**（`manual` / `is-temp` 保留）。
