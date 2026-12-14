@@ -340,3 +340,32 @@ test('a cyclic roster terminates instead of hanging the step', () => {
 
   assert.equal(runtime.positionOf('x').id, 'temp')
 })
+
+// 3.36.1 shipped a shrinking universe: `#refresh` classified the Agent's own
+// view, and that view is already filtered by the rule the previous refresh
+// installed, so every recompute read a smaller world than the one before it. A
+// live session lost 150 of its 190 rows within one restart. The universe has to
+// come from the registry, which our own restriction cannot narrow.
+test('a narrowing Agent view does not shrink the allowed set', () => {
+  const agent = fakeAgent('s1')
+  // A real scope stops reporting a name once this scope's latest `allow` hides
+  // it, which is exactly what made the old code feed on its own output.
+  agent.ctx.scope.tools.schemas = () => {
+    const rule = agent.ctx.scope.restrictRules.at(-1)
+    if (!rule || !Array.isArray(rule.allow)) return SCHEMAS
+    return SCHEMAS.filter((entry) => rule.allow.includes(entry.name))
+  }
+  const runtime = new PositionRuntime({ readStore: () => fakeStore({ surface: 'meru-enhanced' }) })
+  const withRegistry = () => ({ ...deps(agent), registrySchemas: () => SCHEMAS })
+
+  runtime.install(agent, withRegistry())
+  const first = [...lastAllow(agent)]
+
+  runtime.markDirty()
+  runtime.flush([agent], () => withRegistry())
+  const second = [...lastAllow(agent)]
+
+  assert.deepEqual(second, first, 'a second refresh sees the same world, not a smaller one')
+  assert.ok(second.includes('bash'), 'the base tool survives the refresh')
+  assert.ok(second.includes('mcp__other__thing'), 'and so does an unfiled one')
+})

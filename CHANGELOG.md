@@ -1,3 +1,17 @@
+## 3.36.2
+
+- **修（严重）**：3.36.1 之后，宿主重启会让绝大部分工具从会话里消失。真实会话从 190 行掉到 35 个
+  可调用工具：`pwsh` / `read` / `write` 全 unknown，`mps_send` / `mps_read` / `mps_task` 也一样，
+  而 `positions.json` 一行没动。根因是**宇宙读错了**——`lib\position\runtime.js` 的 `#refresh()` 拿
+  `getAll(agent)` 当工具全集，可这个视图**已经被上一次 refresh 装上的 `allow` 过滤过**：
+  第一次算出 190，第二次就把 190 当成全世界再筛一遍，越刷越小。
+- 修法：全集改为「注册表（root 视角，我们自己的 restriction 管不到）」与「Agent 作用域自有的工具
+  （内核 `read`/`pwsh` 等，preset 逐 Agent 挂载，不出现在 root 注册表）」的并集，同名以注册表为准
+  （只有它带 description，目录行要用）。`lib\position\index.js` 的 `depsFor` 新增
+  `registrySchemas: () => toolDefinitions(rootToolsService())`。
+- 回归用例：`test\position\runtime.test.mjs` 新增「a narrowing Agent view does not shrink the allowed set」，
+  用一个「装了 allow 就少报名字」的假作用域复现旧行为，断言第二次 refresh 的 allow 与第一次完全相同。
+- 影响面：只改全集来源，四档的判定规则、`hostToolsMode`、自锁名单均未变。
 ## 3.36.1
 
 - 修：读工具表时问错了作用域。`agent.ctx.get('tools').getAll()` **不带参数**返回的是「无作用域视图」，
@@ -3447,7 +3461,6 @@ fork 子会话的三处缺陷（同一个 `lib/chief/fork-cards.js`，一次改�
 ## 1.0.0 — 2026-11-19
 
 首版：五个 Agent 预设合成一个包。
-
 
 
 
