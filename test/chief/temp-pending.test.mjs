@@ -364,3 +364,55 @@ test('two tables in two homes write independently and both stay complete', async
     rmSync(second, { recursive: true, force: true });
   }
 });
+
+test('removePending 带 onlyReason 时，别的理由写的行原样留着（3.35.0）', async () => {
+  const { home, cleanup } = withHome();
+  try {
+    const file = join(home, 'storages', 'temp-pending.json');
+    await table.addPending(file, { sessionId: 's-manual', reason: 'manual' });
+    const kept = await table.removePending(file, 's-manual', { onlyReason: 'position-temp' });
+    assert.equal(kept.ok, true);
+    assert.equal(kept.removed, false);
+    assert.equal(kept.listed, true);
+    assert.deepEqual((await table.readPending(file)).entries.map((row) => row.sessionId), ['s-manual']);
+
+    await table.addPending(file, { sessionId: 's-seat', reason: 'position-temp' });
+    const removed = await table.removePending(file, 's-seat', { onlyReason: 'position-temp' });
+    assert.equal(removed.removed, true);
+    assert.deepEqual((await table.readPending(file)).entries.map((row) => row.sessionId), ['s-manual']);
+
+    // 不给 onlyReason 仍是「整行删」—— mps_keep 走的就是这条路。
+    const all = await table.removePending(file, 's-manual');
+    assert.equal(all.removed, true);
+    assert.deepEqual((await table.readPending(file)).entries, []);
+  } finally {
+    cleanup();
+  }
+});
+
+test('position-temp 比 preset-temp 强、比 manual 弱：只升级不降级，也不动 addedAt', async () => {
+  const { home, cleanup } = withHome();
+  try {
+    const file = join(home, 'storages', 'temp-pending.json');
+    assert.equal(table.PENDING_REASONS.indexOf('position-temp') > table.PENDING_REASONS.indexOf('preset-temp'), true);
+    assert.equal(table.PENDING_REASONS.indexOf('position-temp') < table.PENDING_REASONS.indexOf('manual'), true);
+
+    await table.addPending(file, { sessionId: 's-1', reason: 'preset-temp', addedAt: 100 });
+    await table.addPending(file, { sessionId: 's-1', reason: 'position-temp', addedAt: 200 });
+    let [row] = (await table.readPending(file)).entries;
+    assert.equal(row.reason, 'position-temp');
+    assert.equal(row.addedAt, 100);
+
+    await table.addPending(file, { sessionId: 's-1', reason: 'manual', addedAt: 300 });
+    [row] = (await table.readPending(file)).entries;
+    assert.equal(row.reason, 'manual');
+
+    // 反向：一条 manual 不会被后到的 position-temp 降级。
+    await table.addPending(file, { sessionId: 's-1', reason: 'position-temp', addedAt: 400 });
+    [row] = (await table.readPending(file)).entries;
+    assert.equal(row.reason, 'manual');
+    assert.equal(row.addedAt, 100);
+  } finally {
+    cleanup();
+  }
+});

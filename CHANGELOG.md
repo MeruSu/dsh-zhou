@@ -1,3 +1,11 @@
+## 3.35.0
+
+- **Temp 职位进清理表**：`temp-pending.json` 新增理由 `position-temp`。会话**从非 temp 改绑到 temp 职位的那一刻**入表；改绑离开时**只摘 `position-temp` 那一行**（`manual` / `is-temp` 保留）。
+  `mps_keep` 摘掉之后不会再被自动加回——入表只发生在绑定事件上，没有任何轮询会去按 `bindings.json` 重新抓它。理由优先级：`manual` > `position-temp` > `preset-temp` > `is-temp`。
+- `removePending(file, sessionId, { onlyReason })`：按理由选择性摘表，不给 `onlyReason` 时行为不变。
+- `lib/chief/core.js:581-589`：不再裸读 `process.env.DSH_HOME`，改走 `resolveDshHome()`（`|| join(homedir(), '.dsh')` 兜底），修复 `mps_find` 的 `The "path" argument must be of type string. Received undefined`。
+- 清掉工具返回值里的显式 `undefined`（0.3.0-rc.2 会把它们判成 `value is not lossless JSON`）：`tools.js` 的 `id/cwd/callerCwd`、`core.js` 行对象里的 `title/preset/cwd/parentSessionId/parentSession/origin`、`core.js:1659/:2508`、`position/runtime.js:165`。
+- 新增 `test/chief/tool-json-lossless.test.mjs`、`test/chief/rows-lossless.test.mjs`、`test/position/temp-sync.test.mjs`。全量 159 文件 159 通过。
 ## 3.34.12
 
 适配内核 0.3.0-rc.2（cordis 4.2.0）。四类断裂全部修复：
