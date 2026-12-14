@@ -59,7 +59,10 @@ function fakeHost({ agents = [], bindings = {}, positions = {}, roster = null } 
   const handlers = new Map()
   const warnings = []
   const services = {
-    tools: { register: () => () => {}, getAll: () => [] },
+    // `guard` is part of the Host's tools service since 3.37.0's gate depends on
+    // it; a fixture without it models a kernel that predates the hook, and the
+    // plugin would (rightly) warn about the missing enforcement.
+    tools: { register: () => () => {}, getAll: () => [], guard: () => () => {} },
     systemPrompt: { section: () => () => {} },
     agents: { list: () => agents },
   }

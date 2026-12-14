@@ -374,3 +374,27 @@ test('a narrowing Agent view does not shrink the allowed set', () => {
   assert.ok(second.includes('bash'), 'the base tool survives the refresh')
   assert.ok(second.includes('mcp__other__thing'), 'and so does an unfiled one')
 })
+
+test('the allowed set is kept for the dispatch gate, and follows an open', () => {
+  // 3.37.0: `restrict` only hides; the gate at dispatch reads `state.allowed`.
+  // If this set is not maintained the gate silently allows everything, which is
+  // exactly the bug it exists to fix — so the bookkeeping is pinned here, next
+  // to the restriction it must always equal.
+  const agent = fakeAgent('s1')
+  const runtime = new PositionRuntime({ readStore: () => fakeStore() })
+  runtime.install(agent, deps(agent))
+  assert.deepEqual([...runtime.states.get('s1').allowed].sort(), [...lastAllow(agent)].sort())
+  assert.ok(!runtime.states.get('s1').allowed.has('mcp__off__quiet'))
+
+  runtime.applyLoad(agent, { action: 'load', group: 'g-mem' }, deps(agent))
+  const after = runtime.states.get('s1').allowed
+  assert.ok(after.has('mcp__mem__recall'), 'the opened group is callable')
+  assert.deepEqual([...after].sort(), [...lastAllow(agent)].sort())
+})
+
+test('a card with no sheet leaves the gate silent', () => {
+  const agent = fakeAgent('s-unbound')
+  const runtime = new PositionRuntime({ readStore: () => fakeStore({ bindings: new Map() }) })
+  runtime.install(agent, deps(agent))
+  assert.equal(runtime.states.get('s-unbound').allowed, undefined)
+})
