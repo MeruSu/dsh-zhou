@@ -79,7 +79,10 @@ test('the fetch period adapts to how far today is from the threshold', () => {
   assert.match(client, /if \(remain <= EDGE_REMAIN\) return FAST_MS/u);
   assert.match(client, /if \(remain <= NEAR_REMAIN\) return MID_MS/u);
   assert.match(client, /return SLOW_MS/u);
-  assert.match(client, /const remain = achievementThreshold - todayTotal/u);
+  // 改成「每一亿弹一次」之后，等的是下一亿：1.5 亿时剩下的不是 -0.5 亿，而是 0.5 亿。
+  assert.match(client, /const step = achievementThreshold > 0 \? achievementThreshold : 100000000/u);
+  assert.match(client, /const nextMark = \(Math\.floor\(todayTotal \/ step\) \+ 1\) \* step/u);
+  assert.match(client, /const remain = nextMark - todayTotal/u);
   // 自排程 + 卸载收 timeout；不许再出现固定周期的取数。
   assert.match(client, /refreshToday\(\)\.then\(scheduleToday, scheduleToday\)/u);
   assert.match(client, /window\.clearTimeout\(todayTimer\)/u);

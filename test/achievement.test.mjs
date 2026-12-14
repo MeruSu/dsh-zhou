@@ -107,6 +107,24 @@ test('a malformed day is refused and falls back to today', async () => {
   assert.match(json.day, /^\d{4}-\d{2}-\d{2}$/u)
 })
 
+test('the popup repeats on every threshold within one day', async () => {
+  const { routes } = mount()
+  // 一亿：弹一次，账本记到第 1 档。
+  await call(routes, '/dsh-zhou-achievement/claim', { total: 100_400_000 })
+  let config = await call(routes, '/dsh-zhou-achievement/config')
+  assert.equal(config.json.shownLevel, 1)
+
+  // 两亿：同一天再弹一次，档位上到 2。
+  await call(routes, '/dsh-zhou-achievement/claim', { total: 200_500_000 })
+  config = await call(routes, '/dsh-zhou-achievement/config')
+  assert.equal(config.json.shownLevel, 2)
+
+  // 报一个更小的总量不能把账做回去，否则会重弹。
+  await call(routes, '/dsh-zhou-achievement/claim', { total: 100_000_000 })
+  config = await call(routes, '/dsh-zhou-achievement/config')
+  assert.equal(config.json.shownLevel, 2)
+})
+
 test('the switch persists in the host state file, not in the browser', async () => {
   const { routes, file } = mount()
   const off = await call(routes, '/dsh-zhou-achievement/enabled', { enabled: false })

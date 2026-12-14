@@ -103,11 +103,15 @@ export function apply(ctx, config = {}) {
     handler: async (req, res) => {
       const state = await readState()
       const day = todayKey()
+      /* 每一亿弹一次：`shown[day]` 记的是这一天已经弹到过的累计总量，
+         `shownLevel` 就是它跨过了几档（0 = 还没弹过，2 = 两亿档已弹）。 */
+      const shownTotal = Number(state.shown[day]) || 0
       json(res, {
         enabled: configured && state.enabled,
         threshold,
         day,
         shownToday: Boolean(state.shown[day]),
+        shownLevel: Math.floor(shownTotal / threshold),
         assetBase: PREFIX + '/assets/',
         componentUrl: PREFIX + '/component.js',
       })
@@ -133,7 +137,10 @@ export function apply(ctx, config = {}) {
       const body = await readBody(req)
       const day = typeof body.day === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(body.day) ? body.day : todayKey()
       const state = await readState()
-      state.shown[day] = Number.isFinite(body.total) ? Math.floor(body.total) : threshold
+      const total = Number.isFinite(body.total) ? Math.floor(body.total) : threshold
+      /* 一天可以弹多次（一亿、两亿…），所以记的是「已经弹到的最高总量」，
+         不是「今天弹过没有」。旧账本里存的是一个总量，这一行向后兼容。 */
+      state.shown[day] = Math.max(Number(state.shown[day]) || 0, total)
       /* 只留最近 60 天，账本不无限长。 */
       const kept = Object.keys(state.shown).sort().slice(-60)
       const pruned = {}

@@ -2270,7 +2270,11 @@ window.__ModuleLoader__.load({
       const EDGE_REMAIN = 70000
       let todayTimer = 0
       const delayForToday = () => {
-        const remain = achievementThreshold - todayTotal
+        /* 每一亿弹一次之后，等的是「下一亿」而不是「第一亿」：
+           1.5 亿时剩下的不是 -0.5 亿，而是 0.5 亿。 */
+        const step = achievementThreshold > 0 ? achievementThreshold : 100000000
+        const nextMark = (Math.floor(todayTotal / step) + 1) * step
+        const remain = nextMark - todayTotal
         if (remain <= EDGE_REMAIN) return FAST_MS
         if (remain <= NEAR_REMAIN) return MID_MS
         return SLOW_MS
@@ -5557,6 +5561,8 @@ function speechCacheKey(messageId, voice, model) {
           threshold: 100000000,
           day: '',
           shownToday: false,
+          /* 今天已经弹到第几档（1 = 一亿弹过，2 = 两亿也弹过）。 */
+          shownLevel: 0,
           componentUrl: BASE + '/component.js',
           assetBase: BASE + '/assets/',
           loading: null,
@@ -5580,6 +5586,9 @@ function speechCacheKey(messageId, voice, model) {
             achievementThreshold = state.threshold
             state.day = typeof data.day === 'string' ? data.day : todayKey()
             state.shownToday = data.shownToday === true
+            const level = Number(data.shownLevel)
+            /* 老宿主只回 shownToday：那就当作一档已弹，行为与从前一致。 */
+            state.shownLevel = Number.isFinite(level) && level >= 0 ? level : (state.shownToday ? 1 : 0)
             if (typeof data.componentUrl === 'string') state.componentUrl = data.componentUrl
             if (typeof data.assetBase === 'string') state.assetBase = data.assetBase
           } catch (error) {}
@@ -5600,9 +5609,10 @@ function speechCacheKey(messageId, voice, model) {
           return state.loading
         }
 
-        /* 报过就记一天，同一天再刷新也不会第二次弹。 */
-        const claim = (total) => {
+        /* 记下这一天弹到了第几档；同一档刷新多少次都不会再弹，下一亿会。 */
+        const claim = (total, level) => {
           state.shownToday = true
+          state.shownLevel = Math.max(state.shownLevel, level)
           try {
             fetch(BASE + '/claim', {
               method: 'POST',
@@ -5614,14 +5624,17 @@ function speechCacheKey(messageId, voice, model) {
 
         const notify = (total) => {
           const value = Number(total)
-          if (!state.enabled || state.showing || state.shownToday) return
+          if (!state.enabled || state.showing) return
           if (!Number.isFinite(value) || value < state.threshold) return
+          /* 每跨过一个 threshold 弹一次：一亿、两亿、三亿…… 已经弹过的档不再弹。 */
+          const level = Math.floor(value / state.threshold)
+          if (level <= state.shownLevel) return
           state.showing = true
           loadComponent()
             .then((api) => {
               if (!api || typeof api.show !== 'function') return
               api.show({
-                value: Math.floor(value).toLocaleString('en-US'),
+                value: (level * state.threshold).toLocaleString('en-US'),
                 unit: 'Tokens',
                 bg: state.assetBase + 'bg.webp',
                 character: state.assetBase + 'character.webp',
@@ -5630,7 +5643,7 @@ function speechCacheKey(messageId, voice, model) {
                 duration: 9500,
                 sound: true,
               })
-              claim(value)
+              claim(value, level)
             })
             .catch(() => {})
             .then(() => { state.showing = false })
@@ -5666,7 +5679,7 @@ function speechCacheKey(messageId, voice, model) {
               h('span', null, on ? '已启用' : '已关闭')),
             h('div', { style: { opacity: 0.7, fontSize: '12px', lineHeight: 1.6 } },
               '今日 token 累计到 ' + (state.threshold / 1e8).toFixed(1).replace(/\.0$/u, '') +
-              ' 亿时弹一次 3D 全息成就卡，同一天只弹一次。开关存在宿主，换个浏览器打开也一样。'))
+              ' 亿弹一次 3D 全息成就卡：一亿、两亿、三亿依次弹，每一档只弹一次。开关存在宿主，换个浏览器打开也一样。'))
         }
 
         const apply = (ctx) => {

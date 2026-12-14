@@ -1,3 +1,20 @@
+## 3.36.4
+
+- **改**：成就弹窗从「一天一次」改成「**每跨过一亿就弹一次**」（一亿、两亿、三亿……），
+  用户原话「改成每亿弹一次」。一天内的每一档各自只弹一次。
+- 账本口径变了：`state.json` 的 `shown[YYYY-MM-DD]` 仍是一个总量，但它现在表示**这一天已经弹到的
+  最高总量**，`claim` 用 `Math.max` 写入（回调更小的总量不会把账做回去，否则会重弹）。
+  `GET /dsh-zhou-achievement/config` 新增 `shownLevel = floor(shown[day] / threshold)`；
+  `shownToday` 保留，老宿主/老客户端按它退化成一档。
+- 客户端 `client.js`：`__achievementShell` 记住 `shownLevel`，`notify` 现在按
+  `level = floor(total / threshold)` 与 `level > shownLevel` 判是否弹；卡面显示的是档位值
+  （一亿/两亿），不是当时的累计数。
+- 采样节奏跟着「下一亿」走：`nextMark = (floor(todayTotal / step) + 1) * step`，
+  `remain = nextMark - todayTotal`。原来的 `threshold - todayTotal` 在跨过一亿后会变成负数，
+  把节奏永久压到 1 分钟档。
+- 设置页说明改成「一亿、两亿、三亿依次弹，每一档只弹一次」。
+- 测试：`test/achievement.test.mjs` 新增「同一档只弹一次、下一档再弹」与「回调更小总量不回退」；
+  `test/meru-today-token.test.mjs` 的采样断言改为新的 `step/nextMark/remain` 三行。
 ## 3.36.3
 
 - **修（3.36.2 没修净）**：3.36.2 把全集改成「注册表 ∪ Agent 视图」，但注册表那一路自己也可能
@@ -3473,7 +3490,6 @@ fork 子会话的三处缺陷（同一个 `lib/chief/fork-cards.js`，一次改�
 ## 1.0.0 — 2026-11-19
 
 首版：五个 Agent 预设合成一个包。
-
 
 
 
