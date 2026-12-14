@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 import { registerTools } from '../../lib/chief/tools.js';
 import { validateArgs } from '../../lib/chief/toolkit.js';
+import { readToolRegistry, toolNames } from '../../lib/chief/tool-registry.js';
 import {
   WATCHED_TOOLS,
   describeRuntime,
@@ -58,6 +59,21 @@ function makeCtx({ replyWork = false } = {}) {
         .map((entry) => ({ name: entry.name }));
     },
   };
+  const ctx = {
+    tools: service,
+    get(key) { return key === 'tools' ? service : undefined; },
+    logger: { info() {} },
+  };
+  return { ctx, regs };
+}
+
+/**
+ * A ctx whose `tools` service is whatever shape the test hands in — used to
+ * prove the three registry postures: only `getAll`, only `definitions`, neither.
+ */
+function makeCtxFromService(makeService) {
+  const regs = [];
+  const service = makeService(regs);
   const ctx = {
     tools: service,
     get(key) { return key === 'tools' ? service : undefined; },
@@ -321,4 +337,143 @@ test('3.20.15: a sampled Host reports three keys, and both nullable shapes valid
   const violations = validateArgs(definition.output.schema, broken);
   assert.ok(violations.some((line) => line.includes('lastTurnEndAgoMs')),
     'a string must be rejected by the oneOf node, not waved through');
+});
+
+/* --------------------------- 0.3.0-rc.2: the registry lost definitions() */
+
+test('tool-registry: getAll wins, definitions is the fallback, and neither is unavailable', () => {
+  // The names of a definition ride on `name`, or on `toolName` if a build set
+  // only that one.
+  const fresh = { getAll: () => [{ name: 'a' }, { toolName: 'b' }, { description: 'no name' }] };
+  assert.deepEqual(toolNames(fresh), ['a', 'b']);
+  assert.equal(readToolRegistry(fresh).source, 'getAll');
+
+  const legacy = { definitions: () => [{ name: 'c' }] };
+  assert.deepEqual(toolNames(legacy), ['c']);
+  assert.equal(readToolRegistry(legacy).source, 'definitions');
+
+  // Both readers present: the new one answers, so a kernel is never read
+  // through a method that another build may already have removed.
+  const both = { getAll: () => [{ name: 'new' }], definitions: () => [{ name: 'old' }] };
+  assert.deepEqual(toolNames(both), ['new']);
+  assert.equal(readToolRegistry(both).source, 'getAll');
+
+  // Neither reader: unavailable, which is a different fact from "no tools".
+  assert.deepEqual(toolNames({ register() {} }), []);
+  assert.equal(readToolRegistry({ register() {} }).source, 'unavailable');
+  assert.equal(readToolRegistry(undefined).source, 'unavailable');
+  // A reader that answers with something that is not a list cannot be read.
+  assert.equal(readToolRegistry({ getAll: () => undefined }).source, 'unavailable');
+  assert.equal(readToolRegistry({ getAll: () => { throw new Error('boom'); } }).source, 'unavailable');
+});
+
+test('visibleToolNames answers all three registry postures', () => {
+  const names = ['mps_list', 'mps_send'];
+  // 0.3.0-rc.2: only getAll(). It cannot see a step, so even a step call is
+  // reported as the registered view — never as `unavailable`, and never `step`.
+  const fresh = { getAll: () => names.map((name) => ({ name })) };
+  assert.deepEqual(visibleToolNames({ tools: fresh, agent: {}, toolSet: {} }),
+    { names, admission: 'registered' });
+  assert.deepEqual(visibleToolNames({ tools: fresh, agent: {} }),
+    { names, admission: 'registered' });
+
+  // Scope is still the Agent, exactly what `definitions(agent)` meant.
+  let seenScope;
+  const agent = { id: 'caller' };
+  const scoped = { getAll: (scope) => { seenScope = scope; return [{ name: 'a' }]; } };
+  assert.deepEqual(visibleToolNames({ tools: scoped, agent }), { names: ['a'], admission: 'registered' });
+  assert.equal(seenScope, agent);
+
+  // A build whose getAll() takes no argument at all still answers.
+  const strict = {
+    getAll(...args) {
+      if (args.length > 0) throw new Error('takes no scope');
+      return [{ name: 'a' }];
+    },
+  };
+  assert.deepEqual(visibleToolNames({ tools: strict, agent }), { names: ['a'], admission: 'registered' });
+
+  // Legacy reader: a real step admission is still readable, so `step` survives.
+  const old = { definitions: (_agent, toolSet) => (toolSet === undefined ? [{ name: 'x' }, { name: 'y' }] : [{ name: 'x' }]) };
+  assert.deepEqual(visibleToolNames({ tools: old, agent: {}, toolSet: {} }), { names: ['x'], admission: 'step' });
+  assert.deepEqual(visibleToolNames({ tools: old, agent: {} }), { names: ['x', 'y'], admission: 'registered' });
+
+  // Neither reader: unavailable.
+  assert.deepEqual(visibleToolNames({ tools: { register() {} }, agent: {} }),
+    { names: [], admission: 'unavailable' });
+});
+
+test('0.3.0-rc.2: mps_info counts a getAll-only registry instead of reporting zero', async () => {
+  const { ctx, regs } = makeCtxFromService((collected) => ({
+    register(definition, options) {
+      collected.push({ name: definition.name, when: options?.when, definition });
+      return () => {};
+    },
+    getAll(scope) {
+      return collected
+        .filter((entry) => (typeof entry.when !== 'function' ? true : entry.when({ agent: scope })))
+        .map((entry) => ({ name: entry.name, description: 'stub', parameters: { type: 'object' } }));
+    },
+  }));
+  registerTools(ctx, makeBus());
+  const agent = execFor('chief').agent;
+  const admitted = regs
+    .filter((entry) => (typeof entry.when !== 'function' ? true : entry.when({ agent })))
+    .map((entry) => entry.name);
+
+  const value = await runtimeTool(regs).execute({}, execFor('chief'));
+  assert.ok(value.toolsCount > 0, 'a reachable registry must not read as zero tools');
+  assert.equal(value.toolsCount, admitted.length);
+  for (const name of WATCHED_TOOLS) {
+    assert.equal(value.has[name], admitted.includes(name), `has.${name} must match the registry`);
+  }
+  // getAll() has no toolSet, so the honest label is the registered view.
+  assert.equal(value.admission, 'registered');
+  assert.match(value.note, /step admission was not available/);
+  assert.doesNotMatch(value.note, /no registry reader/);
+});
+
+test('0.3.0-rc.2: a reachable service with no reader says exactly that', async () => {
+  const { ctx, regs } = makeCtxFromService((collected) => ({
+    register(definition, options) {
+      collected.push({ name: definition.name, when: options?.when, definition });
+      return () => {};
+    },
+  }));
+  registerTools(ctx, makeBus());
+  const value = await runtimeTool(regs).execute({}, execFor('chief'));
+  assert.equal(value.toolsCount, 0);
+  assert.equal(value.admission, 'unavailable');
+  for (const name of WATCHED_TOOLS) assert.equal(value.has[name], false);
+  // The old wording claimed the service was unreachable; here it is right there.
+  assert.match(value.note, /no registry reader/);
+  assert.doesNotMatch(value.note, /not reachable/);
+});
+
+test('0.3.0-rc.2: the step admission is read from toolStep, with toolSet kept as the old name', async () => {
+  const { ctx, regs } = makeCtxFromService((collected) => ({
+    register(definition, options) {
+      collected.push({ name: definition.name, when: options?.when, definition });
+      return () => {};
+    },
+    definitions(_agent, toolSet) {
+      return toolSet === undefined
+        ? [{ name: 'mps_list' }, { name: 'mps_send' }]
+        : [{ name: 'mps_list' }];
+    },
+  }));
+  registerTools(ctx, makeBus());
+  const tool = runtimeTool(regs);
+
+  const byNewName = await tool.execute({}, { ...execFor('chief'), toolSet: undefined, toolStep: {} });
+  assert.equal(byNewName.admission, 'step', 'toolStep must be recognised as the step admission');
+  assert.equal(byNewName.toolsCount, 1);
+
+  const byOldName = await tool.execute({}, execFor('chief'));
+  assert.equal(byOldName.admission, 'step', 'toolSet must keep working on an older kernel');
+  assert.equal(byOldName.toolsCount, 1);
+
+  const neither = await tool.execute({}, { ...execFor('chief'), toolSet: undefined });
+  assert.equal(neither.admission, 'registered');
+  assert.equal(neither.toolsCount, 2);
 });

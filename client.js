@@ -1,5 +1,10 @@
 window.__ModuleLoader__.load({
-  id: 'dsh-zhou/client',
+  // 0.3.0-rc.2（dsh-client-modules 同版）：boot 图每一行的行键是裸包名
+  // （src/index.ts:1151 `graphRow(packageName, …)`），装载是否成功按
+  // `factories.has(row.id)` 判定（src/client/system.ts:382）。这里写子路径时
+  // 内核认不出注册、退回单资源 URL 再跑一遍同一段代码，第二次撞重复注册
+  // （system.ts:265），该 entry 永不激活。
+  id: 'dsh-zhou',
   factory: (require) => {
     const module = { exports: {} }
     const React = require('react')

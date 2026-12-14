@@ -1022,3 +1022,48 @@ test('mps_tool_root：status({json:true}) 的 rows 用 mode "row" 写回，表�
   })
 })
 
+/* ------------------- 0.3.0-rc.2：注册表只剩 getAll()，不再把行全标成离线 ------------------ */
+
+test('mps_tool_list({all:true})：0.3.0-rc.2 只有 getAll() 时也读得到注册表', async () => {
+  await withFixture({
+    positions: [position('prunus', [row('read', 'base'), row('grep', 'base')])],
+    bindings: { 's-1': 'prunus' },
+  }, async (fx) => {
+    // 注册表只剩内核的 getAll()（schemas() / definitions() 都已在 0.3.0-rc.2 删除）
+    delete fx.ctx.availableSchemas
+    fx.ctx.get = (key) => (key === 'tools'
+      ? {
+          getAll: (scope) => {
+            assert.equal(scope, undefined, '根服务不传 scope')
+            return [
+              { name: 'read', plugin: 'tool-fs' },
+              { toolName: 'grep', plugin: 'tool-fs-search' },
+            ]
+          },
+        }
+      : undefined)
+    const value = await fx.byName.mps_tool_list.execute({ all: true }, fx.exec('s-1'))
+    assert.equal(value.ok, true)
+    // The status contract carries the listing in `summary`; registry/offline are
+    // the internal shape `registryListing` builds it from.
+    assert.match(value.summary, /注册表 2 件/)
+    assert.match(value.summary, /read — tool-fs/)
+    assert.match(value.summary, /grep — tool-fs-search/)
+    assert.doesNotMatch(value.summary, /离线/)
+  })
+})
+
+test('mps_tool_list({all:true})：读不到注册表时仍如实报离线，不编造清单', async () => {
+  await withFixture({
+    positions: [position('prunus', [row('read', 'base')])],
+    bindings: { 's-1': 'prunus' },
+  }, async (fx) => {
+    delete fx.ctx.availableSchemas
+    fx.ctx.get = () => ({ register: () => () => {} })
+    const value = await fx.byName.mps_tool_list.execute({ all: true }, fx.exec('s-1'))
+    assert.equal(value.ok, true)
+    assert.match(value.summary, /注册表 0 件/)
+    assert.match(value.summary, /离线 1 件/)
+    assert.match(value.summary, /read — 离线/)
+  })
+})

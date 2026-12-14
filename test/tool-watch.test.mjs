@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 
 import {
   DEFAULT_CONFIG,
+  apply,
   diffTools,
   formatNotice,
   groupBySource,
@@ -90,4 +91,110 @@ test('预热窗内只吸收 MCP 工具，非 MCP 照报', () => {
   const onlyMcp = partitionNew({ added: ['mcp__a__b'], now: 10, startedAt: 0 })
   assert.deepEqual(onlyMcp.report, [])
   assert.deepEqual(onlyMcp.absorb, ['mcp__a__b'])
+})
+
+/* 2026-12-14：读者搬到 lib/chief/tool-registry.js（0.3.0-rc.2 删了 definitions()，
+   只认 getAll()）。观察器的判断全跟着适配器走，这里验两件事：
+   两种宿主都量得到工具表；读不到的那一轮必须**什么都不写**——空基线会把下一轮
+   真实读到的整张表都变成「新装的」。 */
+const hostWith = (read) => {
+  const notices = []
+  const disposers = []
+  const ctx = {
+    get: (key) => {
+      if (key === 'tools') return read()
+      if (key === 'sessionController') {
+        return {
+          resolveAgent: async (to) => ({
+            agent: { followup: (message) => { notices.push({ to, text: message.content[0].text }) } },
+          }),
+        }
+      }
+      return undefined
+    },
+    logger: { info() {}, warn() {} },
+    on() {},
+    effect: (callback) => { disposers.push(callback()) },
+  }
+  return { ctx, notices, dispose: () => { for (const fn of disposers) fn() } }
+}
+
+const settleHome = async () => { for (let i = 0; i < 3; i += 1) await new Promise((done) => setImmediate(done)) }
+
+test('读不到工具表时不写基线，getAll 与 definitions 两种宿主都量得到', async () => {
+  const { stat } = await import('node:fs/promises')
+  const homes = []
+  const before = process.env.DSH_HOME
+  const tempHome = async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'tool-watch-host-'))
+    homes.push(dir)
+    return dir
+  }
+  const stateFile = (home) => join(home, 'storages', 'tool-watch-state.json')
+  const exists = async (file) => {
+    try { await stat(file); return true } catch { return false }
+  }
+  try {
+    // ① 谁都读不到：不写基线、不落盘、不喊人
+    const home = await tempHome()
+    process.env.DSH_HOME = home
+    let service
+    const first = hostWith(() => service)
+    const watcher = apply(first.ctx, { settleMs: 60_000, pollMinutes: 60 })
+    await settleHome()
+    await watcher.check()
+    assert.equal(watcher.baseline, undefined)
+    assert.equal(first.notices.length, 0)
+    assert.equal(await exists(stateFile(home)), false)
+
+    // ② 换成只有 getAll 的宿主：这一次是基线，仍然不报
+    service = { getAll: () => [{ name: 'b' }, { name: 'a' }] }
+    await watcher.check()
+    assert.deepEqual(watcher.baseline, ['a', 'b'])
+    assert.equal(first.notices.length, 0)
+
+    // ③ 真的多了一个才报，报的是名字
+    service = { getAll: () => [{ name: 'a' }, { name: 'b' }, { name: 'c' }] }
+    await watcher.check()
+    assert.equal(first.notices.length, 1)
+    assert.match(first.notices[0].text, /新增 1 个/)
+    assert.match(first.notices[0].text, /c/)
+    assert.deepEqual(watcher.baseline, ['a', 'b', 'c'])
+
+    // ④ 又读不到了：基线原样留着，不再喊
+    service = {}
+    await watcher.check()
+    assert.deepEqual(watcher.baseline, ['a', 'b', 'c'])
+    assert.equal(first.notices.length, 1)
+
+    // ⑤ 只有 definitions 的老宿主同样量得到，name / toolName 都认
+    const oldHome = await tempHome()
+    process.env.DSH_HOME = oldHome
+    service = { definitions: () => [{ name: 'x' }, { toolName: 'y' }] }
+    const second = hostWith(() => service)
+    const legacy = apply(second.ctx, { settleMs: 60_000, pollMinutes: 60 })
+    await settleHome()
+    await legacy.check()
+    assert.deepEqual(legacy.baseline, ['x', 'y'])
+    assert.equal(second.notices.length, 0)
+    assert.equal(await exists(stateFile(oldHome)), true)
+
+    // ⑥ 读者给了个不是列表的东西：算读不到，不写空基线
+    const thirdHome = await tempHome()
+    process.env.DSH_HOME = thirdHome
+    const third = hostWith(() => ({ getAll: () => null }))
+    const broken = apply(third.ctx, { settleMs: 60_000, pollMinutes: 60 })
+    await settleHome()
+    await broken.check()
+    assert.equal(broken.baseline, undefined)
+    assert.equal(third.notices.length, 0)
+
+    first.dispose()
+    second.dispose()
+    third.dispose()
+  } finally {
+    if (before === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = before
+    for (const dir of homes) await rm(dir, { recursive: true, force: true })
+  }
 })

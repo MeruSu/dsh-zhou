@@ -20,6 +20,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
+import { REGISTRY_UNAVAILABLE, readToolRegistry } from './lib/chief/tool-registry.js';
+
 export const name = 'tool-watch';
 
 /** 没有可用会话时就不叫醒任何人；这里不强制任何服务。 */
@@ -136,14 +138,20 @@ async function writeJson(file, value) {
   await writeFile(file, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
 }
 
-/** 工具表何时算「看得见」：宿主每条消息都会重算，`definitions()` 可能暂时为空。 */
+/**
+ * 工具表何时算「看得见」：宿主每条消息都会重算，读者可能暂时给不出东西。
+ *
+ * 读者是哪一个只写在 `lib/chief/tool-registry.js` 一处——新内核 `getAll(scope?)`，
+ * 老内核 `definitions()`，两者都没有才是读不到。这里不另写判断。
+ *
+ * 读不到必须返回 `undefined` 而不是空数组：空数组会被当成「一个工具都没有」写进
+ * 基线，等下一轮真的读到工具表，整张表都会变成「新装的」——0.3.0-rc.2 上
+ * `definitions()` 被删那阵，这就是一把把 60 个工具喊出来的样子。
+ */
 function visibleTools(ctx) {
-  const registry = ctx.get('tools');
-  if (!registry || typeof registry.definitions !== 'function') return undefined;
-  const args = [];
-  // 有些版本只要一个 scope，有些还要 toolSet；不带参数调用最稳。
-  const definitions = registry.definitions(...args);
-  const names = toolNames(definitions);
+  const { entries, source } = readToolRegistry(ctx.get('tools'));
+  if (source === REGISTRY_UNAVAILABLE) return undefined;
+  const names = toolNames(entries);
   return names.length === 0 ? undefined : names;
 }
 

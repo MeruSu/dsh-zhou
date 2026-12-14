@@ -34,7 +34,9 @@ function fakeHost({ agents = [], bindings = {}, positions = {} } = {}) {
         registrations.push({ definition, options })
         return () => {}
       },
-      schemas: () => SCHEMAS,
+      // 0.3.0-rc.2: `schemas()` / `definitions()` are gone; `getAll(scope?)` is
+      // the only registry reader left. The fixture models the kernel it runs on.
+      getAll: () => SCHEMAS,
     },
     systemPrompt: { section: () => () => {} },
     agents: { list: () => agents },
@@ -59,7 +61,7 @@ function fakeHost({ agents = [], bindings = {}, positions = {} } = {}) {
 function fakeAgent(id, { preset } = {}) {
   const rules = []
   const tools = {
-    schemas: () => SCHEMAS,
+    getAll: () => SCHEMAS,
     rules,
     restrict: (rule) => {
       rules.push(rule)
@@ -133,5 +135,33 @@ test('one Agent is narrowed once, and a repeated event does not re-narrow it', (
 
   assert.equal(agent.ctx.get('tools').rules.length, 1, 'cold start installs exactly one restriction')
   assert.deepEqual(agent.ctx.get('tools').rules[0], { allow: ['bash'] })
+  rmSync(host.dir, { recursive: true, force: true })
+})
+
+test('0.3.0-rc.2: the registry is read through getAll(), so name checks still work', async () => {
+  // `schemas()` and `definitions()` are gone from the kernel; only `getAll(scope?)`
+  // is left. Reading through it is what keeps `mps_tool_root` able to tell a
+  // registered name from an invented one — with no reader it can only warn and
+  // wave the name through.
+  const host = fakeHost({
+    bindings: { s1: 'prunus' },
+    positions: { prunus: { id: 'prunus', label: 'Prunus 开发', surface: 'plain', table: [{ tool: 'bash', tier: 'base' }] } },
+  })
+  let seenScope = 'unset'
+  host.services.tools.getAll = (scope) => {
+    seenScope = scope
+    return [{ name: 'bash', plugin: 'tool-bash' }, { toolName: 'grep', plugin: 'tool-fs-search' }]
+  }
+  delete host.services.tools.schemas
+  withHome(host.dir, () => apply(host.ctx))
+
+  const root = host.registrations.find((entry) => entry.definition.name === 'mps_tool_root')
+  const value = await root.definition.execute(
+    { mode: 'row', rows: [{ tool: 'teleport', tier: '常驻' }] },
+    { agent: { id: 's1' } },
+  )
+  assert.equal(value.ok, false, 'an unregistered name must still be refused')
+  assert.match(value.errors.join('\n'), /不在当前工具清单里：teleport/)
+  assert.equal(seenScope, undefined, 'the root service is asked without a scope')
   rmSync(host.dir, { recursive: true, force: true })
 })

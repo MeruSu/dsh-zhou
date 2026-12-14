@@ -1,3 +1,21 @@
+## 3.34.12
+
+适配内核 0.3.0-rc.2（cordis 4.2.0）。四类断裂全部修复：
+
+- **客户端半边不加载**（界面按钮消失的根因）：`client.js` 把插件注册成 `dsh-zhou/client`，
+  而 0.3 的 boot 图每行行键是裸包名（`dsh-zhou`），判定装载用 `factories.has(row.id)`。
+  键对不上 → 内核判定未注册 → 退回单资源 URL 再执行一遍 → 撞重复注册保护抛错 →
+  该 entry 永不激活。改为裸包名后 `<id>/client` 与 `<id>` 仍由内核别名归一，外部引用不受影响。
+- **工具表读取**：`ToolsService.definitions()` / `schemas()` 在 v0.2.3-alpha.2 已被删除。
+  新增 `lib/chief/tool-registry.js` 作为唯一适配器（先 `getAll(scope)`、再回退 `definitions()`），
+  `runtime-info` / `position/index` / `position/tools` / `tool-watch` 全部改走它。
+  修好 `mps_info` 的 `toolsCount`/`has`、`mps_tool_list` 把全部行标「离线」、职位自动分组停摆，
+  以及 `schemasOf` 返回空导致职位收窄退化成的 `{ deny: [] }`（等于完全不限制）。
+- **执行入参改名**：`exec.toolSet` → `exec.toolStep`，两处都兼容。
+- **服务注册**：cordis 4.2.0 起 `ctx.set` 必须先 `provide`，`dsh-zhou/emoji` 改走 `ctx.provide`，
+  老内核上仍回退到 `set`。
+- `engines.dsh` 放宽到 `<0.4.0-0`。
+- 测试 155 文件 155 通过。
 ## 3.34.11
 
 - `mps_emoji` 的渲染整块换成 MeruEmojiPop（外部组件原样内联，零依赖、Shadow DOM 隔离）：
