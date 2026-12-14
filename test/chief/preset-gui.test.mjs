@@ -135,7 +135,10 @@ test('list names the current preset and the registry source', async () => {
   assert.equal(body.source, 'registry')
   assert.equal(body.busy, false)
   assert.equal(body.presets.length, 2)
-  assert.equal(body.presets[0].label, 'Prunus 开发')
+  // 3.36.5: the form shows `id name`, because the id is what a write sends and
+  // the name is what a reader recognises. Neither alone is enough.
+  assert.equal(body.presets[0].label, 'prunus Prunus 开发')
+  assert.equal(body.presets[0].id, 'prunus', 'the write still sends the bare id')
   assert.deepEqual(host.inject, ['webServer'])
 })
 
@@ -317,4 +320,23 @@ test('a cold write appends exactly one frame and reports it', async () => {
     rmSync(home, { recursive: true, force: true })
     rmSync(backups, { recursive: true, force: true })
   }
+})
+
+test('list shows id plus the registry name, and the built-in name when the registry has none', async () => {
+  const registry = [
+    { id: 'chat', name: '聊天模式' },
+    { id: 'standard' },
+    { id: 'minimal', name: 'minimal' },
+  ]
+  const { routes } = mount({ rows: [row()], running: [false], presets: registry })
+  const { body } = await call(routes, '/meru-preset/list', undefined, '/meru-preset/list?sessionId=s1')
+  const labels = body.presets.map((item) => item.label)
+  assert.deepEqual(labels, ['chat 聊天模式', 'standard 标准模式', 'minimal 极简模式'])
+  assert.deepEqual(body.presets.map((item) => item.id), ['chat', 'standard', 'minimal'])
+})
+
+test('an id nobody knows is shown as itself rather than given an invented name', async () => {
+  const { routes } = mount({ rows: [row()], running: [false], presets: [{ id: 'my-preset' }] })
+  const { body } = await call(routes, '/meru-preset/list', undefined, '/meru-preset/list?sessionId=s1')
+  assert.equal(body.presets[0].label, 'my-preset')
 })

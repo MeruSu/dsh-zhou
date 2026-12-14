@@ -47,6 +47,36 @@ const FALLBACK_PRESETS = [
   'minimal',
 ];
 
+/**
+ * Display-name supplements for the presets the Host ships, keyed by id.
+ *
+ * 3.36.5: the list used to show bare ids (`standard`, `chat`, …), which tells a
+ * reader nothing. These names are **display only** — nothing here is ever
+ * written back; a write always sends the id, because that is the only thing the
+ * Host's own lookup accepts. An id missing from this table is shown as itself
+ * rather than given an invented name: a wrong name is worse than a bare id.
+ */
+const KERNEL_NAMES = Object.freeze({
+  standard: '标准模式',
+  chat: '聊天模式',
+  ptc: 'PTC 模式',
+  minimal: '极简模式',
+  cordis: '创造模式',
+  temp: '临时模式',
+});
+
+/**
+ * `id` plus a human name when one is known, otherwise just `id`.
+ * @param {string} id - the preset id, which is also what a write sends.
+ * @param {string} [name] - the registry's own name for it, if it gave one.
+ * @returns {string} the label shown in the form.
+ */
+function presetLabel(id, name) {
+  if (typeof name === 'string' && name !== '' && name !== id) return `${id} ${name}`;
+  const known = KERNEL_NAMES[id];
+  return typeof known === 'string' && known !== '' ? `${id} ${known}` : id;
+}
+
 /** `<DSH_HOME>`, or `''` when it is unknown — same rule as speak-host.js. */
 function homeOf() {
   const home = process.env.DSH_HOME;
@@ -141,18 +171,18 @@ async function presetsOf(ctx) {
   if (list !== null) {
     const presets = list
       .map((item) => {
-        if (typeof item === 'string') return { id: item, label: item };
+        if (typeof item === 'string') return { id: item, label: presetLabel(item) };
         const id = typeof item?.id === 'string' ? item.id : '';
         if (id === '') return null;
-        const label = typeof item?.name === 'string' && item.name !== ''
+        const name = typeof item?.name === 'string' && item.name !== ''
           ? item.name
-          : (typeof item?.label === 'string' && item.label !== '' ? item.label : id);
-        return { id, label };
+          : (typeof item?.label === 'string' && item.label !== '' ? item.label : '');
+        return { id, label: presetLabel(id, name) };
       })
       .filter((item) => item !== null);
     if (presets.length > 0) return { presets, source: 'registry' };
   }
-  return { presets: FALLBACK_PRESETS.map((id) => ({ id, label: id })), source: 'fallback' };
+  return { presets: FALLBACK_PRESETS.map((id) => ({ id, label: presetLabel(id) })), source: 'fallback' };
 }
 
 export function apply(ctx) {
