@@ -2943,6 +2943,342 @@ function speechCacheKey(messageId, voice, model) {
   /* 关键帧末段把整只往上带 26px，这 26px 要从可落点里先扣掉。 */
   const EMOJI_RISE = 26
 
+  /* MeruEmojiPop —— 外部组件原样内联（零依赖、Shadow DOM 隔离）。
+     每弹一次新建一个实例：库的 host/画布/粒子状态都在闭包里，实例之间互不干扰；
+     唯一删掉的一行是它自带的 window resize 监听（实例用完即弃，监听没人摘）。 */
+  const meruEmojiPopFactory = (global) => {
+  'use strict';
+
+  let hostEl = null;
+  let shadow = null;
+  let audioCtx = null;
+  let hoverTimer = null;
+  let exitTimer = null;
+  let cleanupTimer = null;
+
+  const sampleCanvas = document.createElement('canvas');
+  sampleCanvas.width = 32;
+  sampleCanvas.height = 32;
+  const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+
+  function extractEmojiTheme(emoji) {
+    sampleCtx.clearRect(0, 0, 32, 32);
+    sampleCtx.font = '26px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+    sampleCtx.textAlign = 'center';
+    sampleCtx.textBaseline = 'middle';
+    sampleCtx.fillText(emoji, 16, 17);
+
+    const data = sampleCtx.getImageData(0, 0, 32, 32).data;
+    const buckets = new Map();
+
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 140) continue;
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      const max = Math.max(r, g, b), min = Math.min(r, g, b);
+      const sat = max === 0 ? 0 : (max - min) / max;
+      if (max < 45 || (sat < 0.18 && max > 220)) continue;
+      const key = `${Math.round(r / 32) * 32},${Math.round(g / 32) * 32},${Math.round(b / 32) * 32}`;
+      const w = 1 + sat * 2.5;
+      const prev = buckets.get(key) || { r: 0, g: 0, b: 0, w: 0 };
+      prev.r += r * w; prev.g += g * w; prev.b += b * w; prev.w += w;
+      buckets.set(key, prev);
+    }
+
+    const sorted = [...buckets.values()]
+      .sort((a, b) => b.w - a.w)
+      .slice(0, 4)
+      .map(c => [Math.round(c.r / c.w), Math.round(c.g / c.w), Math.round(c.b / c.w)]);
+
+    if (!sorted.length) {
+      return {
+        glow: 'rgba(253, 224, 71, 0.58)',
+        ring1: '#fde047',
+        ring2: '#38bdf8',
+        palette: ['#fde047', '#38bdf8', '#ffffff']
+      };
+    }
+
+    const [r1, g1, b1] = sorted[0];
+    const [r2, g2, b2] = sorted[1] || [Math.min(255, r1 + 55), Math.min(255, g1 + 55), Math.min(255, b1 + 55)];
+    const palette = sorted.map(([r, g, b]) => `rgb(${r},${g},${b})`);
+    palette.push('#ffffff', '#fef08a');
+
+    return {
+      glow: `rgba(${r1}, ${g1}, ${b1}, 0.62)`,
+      ring1: `rgb(${r1}, ${g1}, ${b1})`,
+      ring2: `rgb(${r2}, ${g2}, ${b2})`,
+      palette
+    };
+  }
+
+  function playSound() {
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const now = audioCtx.currentTime;
+
+      const whoosh = audioCtx.createOscillator();
+      const wg = audioCtx.createGain();
+      whoosh.type = 'sine';
+      whoosh.frequency.setValueAtTime(320, now);
+      whoosh.frequency.exponentialRampToValueAtTime(980, now + 0.12);
+      wg.gain.setValueAtTime(0.001, now);
+      wg.gain.linearRampToValueAtTime(0.14, now + 0.02);
+      wg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      whoosh.connect(wg); wg.connect(audioCtx.destination);
+      whoosh.start(now); whoosh.stop(now + 0.18);
+
+      [1318.5, 1975.5].forEach((freq, i) => {
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + 0.14 + i * 0.045);
+        g.gain.setValueAtTime(0.001, now + 0.14 + i * 0.045);
+        g.gain.exponentialRampToValueAtTime(i === 0 ? 0.16 : 0.12, now + 0.155 + i * 0.045);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.68 + i * 0.045);
+        osc.connect(g); g.connect(audioCtx.destination);
+        osc.start(now + 0.14 + i * 0.045);
+        osc.stop(now + 0.72 + i * 0.045);
+      });
+    } catch (_) {}
+  }
+
+  let canvas, ctx, heroWrap, coinSlices;
+  let particles = [];
+  let rings = [];
+  let rafId = null;
+
+  function ensureHost() {
+    if (hostEl) return;
+    hostEl = document.createElement('div');
+    hostEl.id = 'meru-emoji-pop-root';
+    hostEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647;';
+    document.body.appendChild(hostEl);
+    shadow = hostEl.attachShadow({ mode: 'open' });
+
+    shadow.innerHTML = `
+      <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        .mep-canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+        .mep-stage {
+          position: fixed; inset: 0; display: grid; place-items: center;
+          perspective: 900px; pointer-events: none; z-index: 1;
+        }
+        .mep-hero {
+          position: relative; display: grid; place-items: center;
+          transform-style: preserve-3d; opacity: 0; pointer-events: none;
+        }
+        .mep-glow {
+          position: absolute; width: 175px; height: 175px; border-radius: 50%;
+          background: radial-gradient(circle, var(--glow-color, rgba(251,191,36,0.55)) 0%, transparent 68%);
+          filter: blur(20px); opacity: 0.75; transform: translateZ(-24px); pointer-events: none;
+        }
+        .mep-coin {
+          position: relative; width: 160px; height: 160px;
+          display: grid; place-items: center; transform-style: preserve-3d;
+        }
+        .mep-slice {
+          position: absolute; font-size: 142px; line-height: 1; user-select: none; pointer-events: none;
+          font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+        }
+        .mep-slice.mid { filter: brightness(0.48) contrast(1.25) saturate(1.1); }
+        .mep-slice.front { transform: translateZ(6px); filter: drop-shadow(0 0 18px var(--glow-color, rgba(251,191,36,0.55))); }
+        .mep-slice.back { transform: translateZ(-6px); filter: brightness(0.82); }
+        .mep-hero.enter { opacity: 1; animation: mepEnter 0.58s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+        .mep-hero.hover { opacity: 1; animation: mepBreathe 1.15s ease-in-out infinite; }
+        .mep-hero.exit { animation: mepExit 0.42s cubic-bezier(0.55, 0.06, 0.68, 0.19) forwards; }
+        @keyframes mepEnter {
+          0%   { opacity: 0; transform: scale(0.08) rotate(-24deg) translateY(36px); }
+          38%  { opacity: 1; transform: scale(1.32, 0.82) rotate(10deg) translateY(-12px); }
+          58%  { transform: scale(0.88, 1.16) rotate(-6deg) translateY(5px); }
+          78%  { transform: scale(1.06, 0.95) rotate(3deg) translateY(-2px); }
+          100% { opacity: 1; transform: scale(1, 1) rotate(0deg) translateY(0); }
+        }
+        @keyframes mepBreathe {
+          0%, 100% { transform: translateY(0px) scale(1); }
+          50%      { transform: translateY(-7px) scale(1.06); }
+        }
+        @keyframes mepExit {
+          0%   { opacity: 1; transform: translateY(0px) scale(1) rotateY(0deg) rotateX(0deg); }
+          100% { opacity: 0; transform: translateY(-26px) scale(0.18) rotateY(360deg) rotateX(-18deg); }
+        }
+      </style>
+      <canvas class="mep-canvas"></canvas>
+      <div class="mep-stage">
+        <div class="mep-hero">
+          <div class="mep-glow"></div>
+          <div class="mep-coin">
+            <span class="mep-slice back"></span>
+            <span class="mep-slice mid" style="transform:translateZ(-4px)"></span>
+            <span class="mep-slice mid" style="transform:translateZ(-2px)"></span>
+            <span class="mep-slice mid" style="transform:translateZ(0px)"></span>
+            <span class="mep-slice mid" style="transform:translateZ(2px)"></span>
+            <span class="mep-slice mid" style="transform:translateZ(4px)"></span>
+            <span class="mep-slice front"></span>
+          </div>
+        </div>
+      </div>
+    `;
+
+    canvas = shadow.querySelector('.mep-canvas');
+    ctx = canvas.getContext('2d');
+    heroWrap = shadow.querySelector('.mep-hero');
+    coinSlices = shadow.querySelectorAll('.mep-slice');
+
+    const resize = () => {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    };
+    resize();
+  }
+
+  function spawnExplosion(theme, cx, cy, scale) {
+    rings.push({ x: cx, y: cy, r: 18, maxR: 230 * scale, alpha: 0.92, width: 5.5, color: theme.ring1 });
+    setTimeout(() => {
+      rings.push({ x: cx, y: cy, r: 12, maxR: 300 * scale, alpha: 0.65, width: 2.8, color: theme.ring2 });
+    }, 80);
+
+    const total = Math.round(145 * scale);
+    for (let i = 0; i < total; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = (5 + Math.random() * 14.5) * scale;
+      const roll = Math.random();
+      let kind = 'spark';
+      if (roll > 0.80) kind = 'shard';
+      else if (roll > 0.45) kind = 'star';
+
+      particles.push({
+        x: cx + (Math.random() - 0.5) * 20,
+        y: cy + (Math.random() - 0.5) * 20,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - (1.4 + Math.random() * 1.8),
+        size: kind === 'star' ? (3.5 + Math.random() * 5.2) : (3 + Math.random() * 4.5),
+        life: 1,
+        decay: 0.015 + Math.random() * 0.014,
+        color: theme.palette[Math.floor(Math.random() * theme.palette.length)],
+        kind,
+        rot: Math.random() * Math.PI * 2,
+        vRot: (Math.random() - 0.5) * 0.28,
+        tilt: Math.random() * Math.PI * 2,
+        vTilt: 0.16 + Math.random() * 0.18
+      });
+    }
+  }
+
+  function drawStar(x, y, r, rot) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 1.55);
+    ctx.quadraticCurveTo(0, 0, r * 1.55, 0);
+    ctx.quadraticCurveTo(0, 0, 0, r * 1.55);
+    ctx.quadraticCurveTo(0, 0, -r * 1.55, 0);
+    ctx.quadraticCurveTo(0, 0, 0, -r * 1.55);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function loop() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    rings = rings.filter(r => r.alpha > 0.02);
+    for (const r of rings) {
+      r.r += (r.maxR - r.r) * 0.16;
+      r.alpha *= 0.86;
+      ctx.save();
+      ctx.globalAlpha = r.alpha;
+      ctx.strokeStyle = r.color;
+      ctx.lineWidth = r.width * r.alpha;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    particles = particles.filter(p => p.life > 0);
+    for (const p of particles) {
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += p.kind === 'spark' ? 0.12 : 0.20;
+      p.vx *= 0.968;
+      p.rot += p.vRot;
+      p.tilt += p.vTilt;
+      p.life -= p.decay;
+
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, p.life * 1.35));
+      if (p.kind === 'star') {
+        ctx.fillStyle = p.color;
+        drawStar(p.x, p.y, p.size, p.rot);
+      } else if (p.kind === 'spark') {
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - p.vx * 2.1, p.y - p.vy * 2.1);
+        ctx.stroke();
+      } else {
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.scale(1, Math.cos(p.tilt));
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.size * 0.65, -p.size * 0.35, p.size * 1.3, p.size * 0.7);
+      }
+      ctx.restore();
+    }
+
+    if (rings.length > 0 || particles.length > 0) {
+      rafId = requestAnimationFrame(loop);
+    } else {
+      rafId = null;
+    }
+  }
+
+  function show(input) {
+    ensureHost();
+    const cfg = typeof input === 'string'
+      ? { emoji: input, duration: 1650, sound: true }
+      : Object.assign({ emoji: '🔥', duration: 1650, sound: true }, input);
+
+    clearTimeout(hoverTimer);
+    clearTimeout(exitTimer);
+    clearTimeout(cleanupTimer);
+
+    const theme = extractEmojiTheme(cfg.emoji);
+    coinSlices.forEach(el => { el.textContent = cfg.emoji; });
+    heroWrap.style.setProperty('--glow-color', theme.glow);
+
+    heroWrap.classList.remove('enter', 'hover', 'exit');
+    void heroWrap.offsetWidth;
+
+    const cx = window.innerWidth / 2;
+    const cy = window.innerHeight / 2;
+
+    heroWrap.classList.add('enter');
+    if (cfg.sound) playSound();
+    spawnExplosion(theme, cx, cy, 1.0);
+    setTimeout(() => spawnExplosion(theme, cx, cy, 0.65), 140);
+    if (!rafId) rafId = requestAnimationFrame(loop);
+
+    hoverTimer = setTimeout(() => {
+      heroWrap.classList.remove('enter');
+      heroWrap.classList.add('hover');
+    }, 580);
+
+    exitTimer = setTimeout(() => {
+      heroWrap.classList.remove('enter', 'hover');
+      heroWrap.classList.add('exit');
+    }, cfg.duration);
+  }
+
+  const MeruEmojiPop = { show };
+
+    global.MeruEmojiPop = MeruEmojiPop
+    return MeruEmojiPop
+  }
+
   /* 回应里的每一项都过一遍类型：Host 只承诺 `emoji` 是字符串，其余字段缺了
      就当没有，绝不让一个坏字段把整批 pop 扔掉。 */
   const emojiFromBody = (body) => {
@@ -3047,54 +3383,16 @@ function speechCacheKey(messageId, voice, model) {
       }
       window.setInterval(focusTick, FOCUS_POLL_MS)
 
-      /* ---------- 3.34.8 弹 emoji：一层不动指针的覆盖层 ---------- */
-      const EMOJI_STYLE_ID = 'dshz-emoji-style'
-      const EMOJI_CSS = [
-        '.dshz-emoji-layer{position:fixed;inset:0;z-index:9000;pointer-events:none;overflow:hidden}',
-        '.dshz-emoji{position:fixed;font-size:' + EMOJI_SIZE + 'px;line-height:1;pointer-events:auto;cursor:pointer;'
-          + 'user-select:none;-webkit-user-select:none;will-change:transform,opacity;'
-          + 'animation:dshz-emoji-pop ' + EMOJI_LIFE_MS + 'ms cubic-bezier(.22,1,.36,1) forwards;'
-          + 'filter:drop-shadow(0 6px 10px rgba(15,23,42,.18))}',
-        '@keyframes dshz-emoji-pop{0%{opacity:0;transform:scale(.2) translateY(6px)}'
-          + '18%{opacity:1;transform:scale(1.12) translateY(-8px)}'
-          + '38%{opacity:1;transform:scale(1) translateY(-12px)}'
-          + '70%{opacity:1;transform:scale(1.02) translateY(-18px)}'
-          + '100%{opacity:0;transform:scale(.98) translateY(-26px)}}',
-        '@media (prefers-reduced-motion:reduce){.dshz-emoji{animation-duration:600ms}}',
-      ].join('\n')
-
-      let emojiStyleNode
-      const ensureEmojiStyle = () => {
-        if (emojiStyleNode && emojiStyleNode.isConnected) return
-        let node = document.getElementById(EMOJI_STYLE_ID)
-        if (!node) {
-          node = document.createElement('style')
-          node.id = EMOJI_STYLE_ID
-          node.textContent = EMOJI_CSS
-          document.head.append(node)
-        }
-        emojiStyleNode = node
-      }
-
-      let emojiLayer
-      const emojiLayerOf = () => {
-        if (emojiLayer && emojiLayer.isConnected) return emojiLayer
-        ensureEmojiStyle()
-        if (!document.body) return undefined
-        const layer = document.createElement('div')
-        layer.className = 'dshz-emoji-layer'
-        layer.setAttribute('aria-hidden', 'true')
-        document.body.append(layer)
-        emojiLayer = layer
-        return layer
-      }
+      /* ---------- 3.34.11 弹 emoji：渲染交给 MeruEmojiPop ---------- */
+      const EMOJI_POP_SIZE = 160
+      const EMOJI_SOUND = true
 
       const emojiLive = new Set()
       const emojiWaiting = []
+      const emojiHits = new Map()
 
-      /* 点一下就是"去这个会话"：走侧栏同一个门（`uiWorkspace.openSession`，
-       * 本文件已经在 focus 与图球两处这么用）。点到的正是当前会话时它是空
-       * 操作，所以"点自己只重弹"不需要额外判断。 */
+      /* 点一下就是"去这个会话"：走侧栏同一个门（`uiWorkspace.openSession`）。
+       * 点到的正是当前会话时它是空操作，所以"点自己只重弹"不需要额外判断。 */
       const emojiOpenSession = (sessionId) => {
         if (typeof sessionId !== 'string' || sessionId === '') return
         let workspace
@@ -3107,41 +3405,65 @@ function speechCacheKey(messageId, voice, model) {
         while (emojiLive.size < EMOJI_ON_SCREEN && emojiWaiting.length > 0) emojiSpawn(emojiWaiting.shift())
       }
 
-      /* 摘掉一只。返回它是不是真的在屏上 —— 动画结束和点击可能同时到，只有
-         第一个算数，第二个不能再去补位一次。 */
-      const emojiDrop = (node) => {
-        if (!emojiLive.delete(node)) return false
-        if (node.parentNode) node.parentNode.removeChild(node)
+      /* 摘掉一只：库的根节点和它上面那块透明点击层一起走。返回它是不是真在屏上 ——
+         定时器和点击可能同时到，只有第一个算数，第二个不能再去补位一次。 */
+      const emojiDrop = (root) => {
+        if (!emojiLive.delete(root)) return false
+        const hit = emojiHits.get(root)
+        emojiHits.delete(root)
+        if (hit && hit.parentNode) hit.parentNode.removeChild(hit)
+        if (root && root.parentNode) root.parentNode.removeChild(root)
         return true
       }
 
-      const emojiFinish = (node) => { if (emojiDrop(node)) emojiDrain() }
+      const emojiFinish = (root) => { if (emojiDrop(root)) emojiDrain() }
 
       const emojiSpawn = (entry) => {
         if (!entry || typeof entry.emoji !== 'string' || entry.emoji === '') return
         /* 37 是硬上限：任何一条路径（轮询、排队补位、点击重弹）都过这一关。 */
         if (emojiLive.size >= EMOJI_ON_SCREEN) { emojiWaiting.push(entry); return }
-        const layer = emojiLayerOf()
-        if (!layer) return
-        const node = document.createElement('div')
-        node.className = 'dshz-emoji'
-        node.textContent = entry.emoji
-        node.title = entry.sessionId === '' ? entry.emoji : '跳到这个会话'
-        const spot = emojiSpot({ width: window.innerWidth, height: window.innerHeight })
-        node.style.left = spot.left + 'px'
-        node.style.top = spot.top + 'px'
-        node.addEventListener('animationend', () => emojiFinish(node))
-        node.addEventListener('click', (event) => {
+        if (!document.body) return
+        const before = new Set(document.body.children)
+        let api
+        try {
+          api = meruEmojiPopFactory(window)
+          api.show({ emoji: entry.emoji, duration: EMOJI_LIFE_MS, sound: EMOJI_SOUND })
+        } catch (error) {
+          console.warn('dsh-zhou: emoji pop failed', error)
+          return
+        }
+        const root = Array.from(document.body.children).find((node) => !before.has(node))
+        if (!root) return
+
+        /* 库把整台戏画在正中央：把舞台和粒子画布一起平移到随机落点，看起来就
+           是"从那儿炸开"，而不是所有 emoji 都堆在屏幕正中。 */
+        const spot = emojiSpot({ width: window.innerWidth, height: window.innerHeight, size: EMOJI_POP_SIZE, rise: 0 })
+        const dx = Math.round(spot.left + EMOJI_POP_SIZE / 2 - window.innerWidth / 2)
+        const dy = Math.round(spot.top + EMOJI_POP_SIZE / 2 - window.innerHeight / 2)
+        const shadow = root.shadowRoot
+        const stage = shadow && shadow.querySelector('.mep-stage')
+        const canvas = shadow && shadow.querySelector('.mep-canvas')
+        if (stage) stage.style.transform = 'translate(' + dx + 'px,' + dy + 'px)'
+        if (canvas) canvas.style.transform = 'translate(' + dx + 'px,' + dy + 'px)'
+
+        /* 库的根是 pointer-events:none（不能挡住页面），所以点击区单独给它一块。 */
+        const hit = document.createElement('div')
+        hit.style.cssText = 'position:fixed;pointer-events:auto;cursor:pointer;background:transparent;z-index:2147483647;'
+          + 'left:' + spot.left + 'px;top:' + spot.top + 'px;width:' + EMOJI_POP_SIZE + 'px;height:' + EMOJI_POP_SIZE + 'px;'
+        hit.title = entry.sessionId === '' ? entry.emoji : '跳到这个会话'
+        hit.addEventListener('click', (event) => {
           if (event && typeof event.stopPropagation === 'function') event.stopPropagation()
           /* 先摘掉自己（不补位），再跳到目标会话，最后把这一只重弹一次 ——
              所以重弹总是立刻发生在它原来的位置上，不会排到队尾。 */
-          emojiDrop(node)
+          emojiDrop(root)
           emojiOpenSession(entry.sessionId)
           emojiSpawn({ sessionId: entry.sessionId, emoji: entry.emoji })
           emojiDrain()
         })
-        emojiLive.add(node)
-        layer.append(node)
+        emojiLive.add(root)
+        emojiHits.set(root, hit)
+        document.body.append(hit)
+        window.setTimeout(() => emojiFinish(root), EMOJI_LIFE_MS + 720)
       }
 
       /* 一批 pop 进页面：能上屏的先上屏，剩下的排队，两处都满了就丢。丢掉的

@@ -519,19 +519,23 @@ test('emoji client: a pop older than 30 s is not animated', async () => {
 
 /* --- 浏览器：接线 -------------------------------------------------------- */
 
-test('emoji client: the layer cannot eat a click, but each pop can', () => {
+test('emoji client: the pop never eats a click, but each pop stays clickable', () => {
   const source = readFileSync(join(root, 'client.js'), 'utf8')
-  // 层放掉所有指针事件，只有 emoji 自己收回来 —— 用户要点的按钮一个都不挡。
-  assert.match(source, /\.dshz-emoji-layer\{position:fixed;inset:0;z-index:9000;pointer-events:none/)
-  assert.match(source, /px;line-height:1;pointer-events:auto;cursor:pointer;/)
-  assert.match(source, /animation:dshz-emoji-pop ' \+ EMOJI_LIFE_MS \+ 'ms cubic-bezier/)
-  // 「轻」是需求的一部分：这个功能自己不许出现画布、粒子或音效。文件别处
-  // 有 canvas（关系图）和 AudioContext（朗读），所以只在这一段里断言。
-  const block = source.slice(source.indexOf('const EMOJI_STYLE_ID'), source.indexOf('window.setInterval(emojiTick, EMOJI_POLL_MS)'))
-  assert.ok(block.length > 500, 'the emoji block must be found')
-  assert.doesNotMatch(block, /getContext|createElement\('canvas'\)/)
-  assert.doesNotMatch(block, /createOscillator|AudioContext|new Audio\(/)
-  assert.doesNotMatch(block, /particle|requestAnimationFrame/)
+  // 库的根是 pointer-events:none（不挡页面），点击区是单独一块，只有它收指针。
+  assert.match(source, /const hit = document\.createElement\('div'\)/)
+  assert.match(source, /hit\.style\.cssText = 'position:fixed;pointer-events:auto;cursor:pointer;background:transparent;/)
+  // 渲染整块交给 MeruEmojiPop：库以 Shadow DOM 隔离，样式不外泄。
+  assert.match(source, /const meruEmojiPopFactory = \(global\) => \{/)
+  assert.match(source, /api\.show\(\{ emoji: entry\.emoji, duration: EMOJI_LIFE_MS, sound: EMOJI_SOUND \}\)/)
+  assert.match(source, /\.mep-stage/)
+  // 库自己的收尾（module.exports = MeruEmojiPop）必须在内联时切掉，否则会把
+  // 整个插件的出口顶掉。
+  assert.doesNotMatch(source, /module\.exports = MeruEmojiPop/)
+  // 实例用完即弃，库自带的 window resize 监听没人摘，内联时删掉。
+  assert.doesNotMatch(source, /window\.addEventListener\('resize', resize\)/)
+  // 落点仍然是「四周各留 5%、随机」，只是尺寸换成整颗硬币。
+  const spawn = source.slice(source.indexOf('const emojiSpawn = (entry) => {'))
+  assert.match(spawn, /emojiSpot\(\{ width: window\.innerWidth, height: window\.innerHeight, size: EMOJI_POP_SIZE, rise: 0 \}\)/)
 })
 
 test('emoji client: a pop opens its Session through the sidebar door and re-throws', () => {
