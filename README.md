@@ -787,3 +787,16 @@ node tools/preset-healthcheck.mjs --json
 
 写文档、打 tag、发版之前，先看 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
+## 十四、职位四档的边界（3.36.1）
+
+四档（常驻 / 常驻组 / 不常用组 / 禁用）靠内核的 `tools.restrict({ allow })` 收窄工具面，
+而 `restrict` **只对这个作用域自己注册的工具有效**。结论直接写在这里，免得以后有人以为坏了：
+
+- **能管**：注册在 profile 根的工具 —— 本插件的 `mps_*` / `mst_*`、别的插件（`ego_*`、`jo_*`）、
+  MCP 客户端接入的工具。隔离实验实测：`ego_health` 不在 allow 里就报 `unknown tool`。
+- **管不了**：用 `agent.ctx.tools.register()` 注册的工具。`preset-standard` 把
+  `read` / `write` / `edit` / `apply_patch` / `glob` / `grep` / `pwsh` / `todo_write` 挂进 Agent 作用域，
+  内核在 own 层直接返回（`dsh-tools\lib\index.js:639`），任何 allow/deny 都碰不到它们。
+  所以**不要把四档当成禁用这些工具的手段**，也不要指望 Host 白名单能保护它们 —— 白名单里已经没有这 8 个名字了。
+
+推论：想让某个工具能被四档管，就必须让它注册在 profile 根，不要在 Agent 的 `ctx.tools` 上注册。

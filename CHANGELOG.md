@@ -1,3 +1,19 @@
+## 3.36.1
+
+- 修：读工具表时问错了作用域。`agent.ctx.get('tools').getAll()` **不带参数**返回的是「无作用域视图」，
+  不是该 Agent 的视图（隔离探针实测 44 vs 38 个名字）。`lib\position\index.js` 原来正是拿这个去喂
+  `toolDefinitions()`，于是**目录里会多列该会话其实进不去的工具**；allow 名单也跟着偏宽——
+  偏宽只会让 `restrict` 放行本来就不存在的名字，不会挡住本该可用的工具，所以四档的收窄结果不变，
+  但「这张表是否生效」的读数会失真。现在改为从根服务取 `getAll(agent)`。
+- Host 白名单降级：`read` / `write` / `edit` / `apply_patch` / `glob` / `grep` / `pwsh` / `todo_write`
+  从白名单移除并改成注释说明。它们由 `preset-standard` 挂进 **Agent 作用域**，内核在 own 层直接返回
+  （`dsh-tools\lib\index.js:639`），`restrict` 碰不到 —— 把它们写成防线等于假保护。
+  自锁三个（`mps_tool_list` / `mps_tool_root` / `mps_info`）继续写死，并新增断言 `SELF_LOCK ⊆ hostToolSet`。
+- **反向边界（写在这里，不只写在报告里）**：四档**永远管不住**用 `agent.ctx.tools.register()` 注册的工具 ——
+  `preset-standard` 里的 `read` / `pwsh` 就是例子：它们挂在 Agent 作用域，任何 allow/deny 都无效。
+  要让某工具能被四档管，必须注册在 profile 根（本插件、其它插件、MCP 客户端都属于这一类）。
+- 未实测项：`mps_now` 与 `ego_health` 同属 profile 根层、机制相同；隔离实验只实测了 `ego_health`，
+  `mps_now` 因环境缺 `webServer` / `sessionController` / `workspaceRegistry` 未能激活，**按机制推断，未实测**。
 ## 3.36.0
 
 - 修 0.3.0-rc.2 下「禁用档对插件工具完全无效」：新内核不再上报条目的 `plugin` 字段，

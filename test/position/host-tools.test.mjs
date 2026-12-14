@@ -31,7 +31,9 @@ import { classifyTools, isHostTool, visibleToolNames } from '../../lib/position/
 const tool = (name) => ({ name, description: name, parameters: {} })
 
 test('a builtin name is a Host tool', () => {
-  for (const name of ['read', 'write', 'pwsh', 'present']) {
+  // Only names the Host registers at the profile root: those are the ones a
+  // position could otherwise hide.
+  for (const name of ['present', 'send_message', 'skill', 'subagent', 'web_search']) {
     assert.equal(isHostToolName(tool(name), { hostNames: hostToolSet() }), true, name)
   }
 })
@@ -59,11 +61,11 @@ test('config.hostTools adds names', () => {
 })
 
 test('config cannot remove a builtin name', () => {
-  // There is no removal syntax on purpose. A config that omits `read` is not a
-  // config that removes it.
+  // There is no removal syntax on purpose. A config that omits `present` is not
+  // a config that removes it.
   const names = hostToolSet({ hostTools: ['mps_emoji'] })
-  assert.equal(names.has('read'), true)
-  assert.equal(names.has('pwsh'), true)
+  assert.equal(names.has('present'), true)
+  assert.equal(names.has('send_message'), true)
 })
 
 test('the self-lock names survive any config', () => {
@@ -72,12 +74,12 @@ test('the self-lock names survive any config', () => {
     for (const name of SELF_LOCK_TOOLS) assert.equal(names.has(name), true, name)
   }
   assert.equal(isSelfLocked('mps_tool_root'), true)
-  assert.equal(isSelfLocked('read'), false)
+  assert.equal(isSelfLocked('present'), false)
 })
 
 test('a non-array hostTools is ignored, not treated as "clear"', () => {
   const names = hostToolSet({ hostTools: 'mps_now' })
-  assert.equal(names.has('read'), true)
+  assert.equal(names.has('present'), true)
   assert.equal(names.has('mps_now'), false)
 })
 
@@ -97,37 +99,51 @@ test('mcp-only restores the pre-3.36 judgement', () => {
 test('without an explicit set the builtin list still applies', () => {
   // A caller that forgets the argument gets the narrow, safe answer rather than
   // the old "everything is a Host tool".
-  assert.equal(isHostTool(tool('read')), true)
+  assert.equal(isHostTool(tool('present')), true)
   assert.equal(isHostTool(tool('mps_now')), false)
 })
 
 test('a disabled row hides an extension tool', () => {
   const position = { table: [{ tool: 'mps_now', tier: 'disabled', group: '' }, { tool: 'mps_find', tier: 'base', group: '' }] }
-  const schemas = [tool('read'), tool('mps_now'), tool('mps_find')]
+  const schemas = [tool('present'), tool('mps_now'), tool('mps_find')]
   const classified = classifyTools(schemas, position, [], { hostNames: hostToolSet() })
-  assert.deepEqual(classified.host, ['read'])
+  assert.deepEqual(classified.host, ['present'])
   assert.deepEqual(classified.disabled, ['mps_now'])
   assert.deepEqual(classified.always, ['mps_find'])
 
   const visible = visibleToolNames(classified, { groups: [], tools: [] }, position)
-  assert.equal(visible.has('read'), true)
+  assert.equal(visible.has('present'), true)
   assert.equal(visible.has('mps_now'), false, 'disabled must actually disappear')
   assert.equal(visible.has('mps_find'), true)
 })
 
 test('a disabled row naming a Host tool is ignored', () => {
-  const position = { table: [{ tool: 'read', tier: 'disabled', group: '' }] }
-  const schemas = [tool('read')]
+  const position = { table: [{ tool: 'present', tier: 'disabled', group: '' }] }
+  const schemas = [tool('present')]
   const classified = classifyTools(schemas, position, [], { hostNames: hostToolSet() })
-  assert.deepEqual(classified.host, ['read'])
+  assert.deepEqual(classified.host, ['present'])
   assert.deepEqual(classified.disabled, [])
   const visible = visibleToolNames(classified, { groups: [], tools: [] }, position)
-  assert.equal(visible.has('read'), true)
+  assert.equal(visible.has('present'), true)
 })
 
-test('the builtin list covers the recovery path', () => {
-  // These are the names a Session needs to get itself out of a bad table.
-  for (const name of ['read', 'write', 'edit', 'pwsh', 'mps_tool_list', 'mps_tool_root', 'mps_info']) {
-    assert.equal(BUILTIN_HOST_TOOLS.includes(name) || SELF_LOCK_TOOLS.includes(name), true, name)
+test('the self-lock names are inside the Host allowlist', () => {
+  // The self-lock is the real guard: those three are how a Session gets itself
+  // back out of a table it cannot read.
+  for (const name of SELF_LOCK_TOOLS) {
+    assert.equal(hostToolSet().has(name), true, name)
+  }
+})
+
+test('preset-mounted kernel tools are NOT claimed as Host tools', () => {
+  // `preset-standard` mounts `read`/`write`/`edit`/`apply_patch`/`glob`/`grep`/
+  // `pwsh`/`todo_write` into the Agent scope, and an own-layer registration is
+  // answered before `restrict` is consulted (`dsh-tools\lib\index.js:639`).
+  // Claiming them here would be a guard that does nothing, so the list is gone
+  // on purpose: a position row naming one of them must still show up as a row
+  // the tiers are free to classify, not as a silently ignored Host entry.
+  for (const name of ['read', 'write', 'edit', 'apply_patch', 'glob', 'grep', 'pwsh', 'todo_write']) {
+    assert.equal(BUILTIN_HOST_TOOLS.includes(name), false, name)
+    assert.equal(hostToolSet().has(name), false, name)
   }
 })
