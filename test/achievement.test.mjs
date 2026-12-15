@@ -16,6 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const host = await import(pathToFileURL(join(root, 'achievement', 'index.js')).href)
 const client = readFileSync(join(root, 'client.js'), 'utf8')
+const component = readFileSync(join(root, 'achievement', 'meru-achievement.js'), 'utf8')
 
 function fakeResponse() {
   return {
@@ -189,4 +190,19 @@ test('the browser half fires from the existing today-refresh, with no timer of i
   // 开关落到宿主，不是 localStorage。
   assert.match(section, /\/enabled/u)
   assert.equal(/localStorage/u.test(section), false)
+})
+
+/* 2026-12-15 用户要求：点一下卡片就收起（复用原有收起动画），且卡片不能被拖成图片。
+   这两件都不许新增元素或动画——所以只认「点击接 hideNow」「图片禁拖」两条。 */
+test('clicking the card reuses the existing hide path and images cannot be dragged out', () => {
+  // 收起只有一条路径：hideNow 里做 hide 类 + 700ms 清 DOM，scheduleHide 也调它。
+  assert.match(component, /function hideNow\(\)/u)
+  assert.match(component, /dismissTimer = setTimeout\(hideNow, ms\)/u)
+  assert.match(component, /card\.addEventListener\('click', hideNow\)/u)
+  assert.equal(/function scheduleHide[\s\S]{0,200}classList\.add\('hide'\)/u.test(component), false, 'hide body must not be duplicated')
+  // 两张图都不许被拖出去：属性 + CSS 双保险，且图片不吃指针事件。
+  assert.match(component, /<img class="ma-bg"[^>]*draggable="false"/u)
+  assert.match(component, /<img class="ma-char-img"[^>]*draggable="false"/u)
+  assert.match(component, /\.ma-card img \{[^}]*-webkit-user-drag: none/u)
+  assert.match(component, /\.ma-card img \{[^}]*pointer-events: none/u)
 })

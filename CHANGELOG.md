@@ -1,3 +1,8 @@
+## 3.37.6
+
+- 加（用户要求 2026-12-15）：**点一下成就卡就收起**。把原有收起逻辑抽成 `hideNow()`（`achievement\meru-achievement.js`），悬停离开的定时收起与新增的 `card.addEventListener('click', hideNow)` 都走同一条路径——沿用原来的 `hide` 类 + `maPopOut` 动画 + 700ms 清 DOM，没有新动画、没有新元素。
+- 修：**卡片不再能被拖出一张图片**。两张 `<img>` 加 `draggable="false"`，并加一条 `.ma-card img { -webkit-user-drag: none; user-select: none; pointer-events: none }`——图片不吃指针事件，点击落到卡片上。
+- 测试：`test\achievement.test.mjs` 新增一条，钉住「click → hideNow」「scheduleHide 不再自带 hide 逻辑」「两张图都禁拖」四项。
 ## 3.37.5
 
 - 改（用户定档 2026-12-15）：「我们只拦禁用的，不禁用的可以直接调用，不需要 open 或者 get 就应该能调」。于是 `more`（不常用组）与「未归组」不再是闸门：`lib\position\surface.js` 的 `visibleToolNames()` 不再按 `loaded` 过滤，凡不属于 `disabled` 的工具一律进白名单；`open`/`close` 只影响目录文字的归类，不再是开关。

@@ -156,7 +156,7 @@
         position: relative; width: var(--card-w); height: var(--card-h);
         transform-style: preserve-3d;
         transform: rotateX(var(--rx)) rotateY(var(--ry));
-        transition: transform 0.12s ease-out; cursor: grab;
+        transition: transform 0.12s ease-out; cursor: pointer;
       }
       .ma-shadow {
         position: absolute; inset: 0; border-radius: var(--card-radius);
@@ -186,6 +186,13 @@
         position: absolute; inset: -12%; width: 124%; height: 124%; object-fit: cover;
         transform: translate3d(calc((var(--mx) - 50%) * -0.22), calc((var(--my) - 50%) * -0.18), -12px);
         transition: transform 0.12s ease-out;
+      }
+      /* 2026-12-15 用户要求：卡片不能被拖出去「拖成一张图」。图片默认 draggable，
+         这里一律禁掉拖动与选择，并让图片不吃指针事件（点击落到卡片上收起）。 */
+      .ma-card img {
+        -webkit-user-drag: none; user-drag: none;
+        -webkit-user-select: none; user-select: none;
+        pointer-events: none;
       }
       .ma-quicksand { position: absolute; inset: 0; width: 100%; height: 100%; mix-blend-mode: screen; opacity: 0.9; pointer-events: none; }
       .ma-glare {
@@ -283,14 +290,14 @@
             <div class="ma-back">✦</div>
             <div class="ma-front">
               <div class="ma-clip">
-                <img class="ma-bg" src="${cfg.bg}" alt="" />
+                <img class="ma-bg" src="${cfg.bg}" alt="" draggable="false" />
                 <canvas class="ma-quicksand" width="300" height="450"></canvas>
                 <div class="ma-glare"></div>
                 <div class="ma-sweep"></div>
               </div>
               <div class="ma-frame-slot">${fHtml}</div>
               <div class="ma-character">
-                <img class="ma-char-img" src="${cfg.character}" alt="" />
+                <img class="ma-char-img" src="${cfg.character}" alt="" draggable="false" />
                 <canvas class="ma-char-holo" width="300" height="450"></canvas>
               </div>
               <div class="ma-sparkle"></div>
@@ -371,6 +378,8 @@
 
     card.addEventListener('pointerenter', () => { isHovering = true; clearTimeout(dismissTimer); });
     card.addEventListener('pointerleave', () => { isHovering = false; scheduleHide(3000); });
+    /* 2026-12-15 用户要求：点一下卡片就收起，复用上面那条收起路径。 */
+    card.addEventListener('click', hideNow);
     card.addEventListener('pointermove', (e) => {
       const rect = card.getBoundingClientRect();
       const px = (e.clientX - rect.left) / rect.width;
@@ -380,18 +389,24 @@
       setVars(tiltX, tiltY, px * 100, py * 100);
     });
 
+    /* 收起只走这一条路径：`hide` 类触发原有的 maPopOut 动画，700ms 后清空 DOM。
+       悬停离开的定时收起与「点一下卡片」都调它，没有新动画、没有新元素。 */
+    function hideNow() {
+      clearTimeout(dismissTimer);
+      if (!alive) return;
+      stage.classList.remove('show');
+      stage.classList.add('hide');
+      setTimeout(() => {
+        alive = false;
+        shadow.innerHTML = '';
+        isPlaying = false;
+        nextInQueue();
+      }, 700);
+    }
+
     function scheduleHide(ms) {
       clearTimeout(dismissTimer);
-      dismissTimer = setTimeout(() => {
-        stage.classList.remove('show');
-        stage.classList.add('hide');
-        setTimeout(() => {
-          alive = false;
-          shadow.innerHTML = '';
-          isPlaying = false;
-          nextInQueue();
-        }, 700);
-      }, ms);
+      dismissTimer = setTimeout(hideNow, ms);
     }
 
     function loop() {
