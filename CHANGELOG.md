@@ -1,3 +1,8 @@
+## 3.37.1
+
+- 修：改职位表或开组之后，执行层门控仍按旧白名单拒工具（报 unknown tool，只有重启才好）。三处原因：mps_tool_list 的 open/get 把假 Agent 和错误依赖包传给 applyLoad，重算直接抛错；mps_tool_root 写表后没有 markDirty；外部改盘（手改 json、跨进程）没有触发点。现在 open/close/get/root 写成功后都标脏，agent/pre-step 比对三个 json 的 mtime，变了也会重算——改完下一条消息生效，不用重启。
+- 新增 test/position/gate-stale.test.mjs（6 条）。
+
 ## 3.37.0
 
 - **修（严重）**：四档里的「禁用」以前只拦可见性，不拦调用。真实宿主复现：会话绑在一张把
