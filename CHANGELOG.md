@@ -1,3 +1,9 @@
+## 3.37.8
+
+- 修（用户报「点了分叉，出来的是宿主原本的那个」）：0.3 之后 Web UI 拿到的可能不是我们打过补丁的那个 `sessionController` 实例，于是 `fork` 的接管从未被调用。`lib\chief\fork-cards.js` 的 `install()` 现在**同时**给实例和它的类原型打补丁，并在 `takeover.log` 里记下实际打在哪一层（`instance` / `prototype` / `instance+prototype`）。
+- 加诊断：`lib\chief\handoff.js` 的安装过程现在会往 `takeover.log` 写四类探针——启动时 `ctx.get('sessionController')` 是否拿得到、补丁挂没挂上、`internal/service` 事件是否触发、拿不到时最多 60 秒的轮询（每 2 秒一次）何时放弃。以前的日志只有「installed」，所以「装上了但从没被调用」和「根本没装上」长得一模一样。
+- 不改语义：预算、卡片内容、回退到原生 fork 的路径都没有动；这次只让接管更可能挂上、并在挂不上时说得清楚。
+
 ## 3.37.7
 
 - 修（用户报「speak 一直显示 3 个在排队」）：`lib\chief\speech-runtime.js` 里只有 `enqueue` / `takeNext` 会清过期项，而面板上的排队数是 `pending()` 直接读 `mailbox.length`——没人在播的时候这个数字永远冻在 3。现在把过期清理抽成 `pruneMailbox()`，`enqueue` / `takeNext` / `pending()` 三处统一先清再报数。
@@ -3551,7 +3557,6 @@ fork 子会话的三处缺陷（同一个 `lib/chief/fork-cards.js`，一次改�
 ## 1.0.0 — 2026-11-19
 
 首版：五个 Agent 预设合成一个包。
-
 
 
 
