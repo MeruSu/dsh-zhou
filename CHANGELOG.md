@@ -1,3 +1,8 @@
+## 3.37.4
+
+- 修：token 成就卡片显示的是一个**从未发生过的整数**。原来弹卡时写的是 level * threshold（一亿、两亿…的整档值），而真正的当日累计早就不止这个数；采样缓存又是 17 分钟一份，弹出来那一刻的数字同样落后。现在弹卡前先拉一次 getCalendar 的当日明细，卡面写**此刻的真实累计**（Math.round(real)），并把它记进已弹档位。
+- 新增对外接口 window.MeruUsage（浏览器侧）：	oday() / efresh() 返回 {day, at, total, input, output, cacheRead, cacheWrite, calls, sessions}；show() 立刻弹那张卡片并用实时数字。其他插件可以直接调，手动调用不看「每日成就」开关，也不占自动弹的档位。
+- 测试：	est/achievement.test.mjs 补两条断言（卡面用 Math.round(real)、禁止 level * state.threshold），接线断言适配 async 调用点。
 ## 3.37.3
 
 - 修：`mps_speak` 的队列会永久卡满。`autoExpireSeconds` 一直在 `speech.json` 和 `publicConfig()` 里，但**没有任何代码读它**；队列只在浏览器 `takeNext()` 时才出队，页面没开、客户端插件没起、或中途刷新过，三条就能一直占着，之后每次调用都回 `E_SPEAK_QUEUE_FULL`。现在 `enqueue` 在检查上限之前先丢掉过期的，`takeNext` 也会跳过过期项（`lib/chief/speech-runtime.js`），默认 90 秒。

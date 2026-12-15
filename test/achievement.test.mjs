@@ -177,8 +177,11 @@ test('the browser half fires from the existing today-refresh, with no timer of i
 
   // 不新起定时器：一次数字刷新里顺手比一下，是「禁止频繁轮询」的落点。
   assert.equal(/setInterval|setTimeout\(.*refresh|MutationObserver/u.test(section), false)
-  // 只在 refreshToday 的那一处接线。
-  assert.match(client, /if \(achievementNotify\) achievementNotify\(total\)/u)
+  // 只在 refreshToday 的那一处接线（3.37.4 起 notify 是 async，调用点不 await）。
+  assert.match(client, /if \(achievementNotify\) void achievementNotify\(total\)/u)
+  // 卡面写的是此刻的真实用量，不是 level*threshold 凑出来的里程碑整数。
+  assert.match(section, /Math\.round\(real\)\.toLocaleString\('en-US'\)/u)
+  assert.equal(/level \* state\.threshold/u.test(section), false, 'no milestone rounding on the card')
   // 卡面走 WebP，不把 2.4 MB 的 jpg/png 塞进包里。
   assert.match(section, /bg\.webp/u)
   assert.match(section, /character\.webp/u)

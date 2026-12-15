@@ -2250,7 +2250,7 @@ window.__ModuleLoader__.load({
           todayText = fmtToday(total)
           /* 成就弹窗的唯一触发点：这一次已经拿到今日总量，顺手比一下门槛，
              不另起定时器、不发额请求。 */
-          try { if (achievementNotify) achievementNotify(total) } catch (error) {}
+          try { if (achievementNotify) void achievementNotify(total) } catch (error) {}
           diagToday('ok', { day: day, total: String(total), shown: todayText })
         } catch (error) {
           todayText = ''
@@ -2259,6 +2259,50 @@ window.__ModuleLoader__.load({
         paintToday()
       }
       paintToday()
+      /* 对外接口（3.37.4）：别的插件可以 `window.MeruUsage.show()` 直接弹成就卡，
+         或者在要显示用量时 `await window.MeruUsage.today()` 拿实时数字。
+         两者都走宿主 `meruUsage.getCalendar({month,tz,day})`——那是账本的当日
+         明细，四个桶（input/output/cacheRead/cacheWrite）都在，不是采样缓存。 */
+      const liveToday = async () => {
+        const day = todayKey()
+        let tz
+        try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone } catch (error) { tz = undefined }
+        const detail = await ui.call('getCalendar', [{ month: day.slice(0, 7), tz, day }])
+        const num = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0)
+        return {
+          day,
+          at: new Date().toISOString(),
+          total: num(detail && detail.total),
+          input: num(detail && detail.input),
+          output: num(detail && detail.output),
+          cacheRead: num(detail && detail.cacheRead),
+          cacheWrite: num(detail && detail.cacheWrite),
+          calls: num(detail && detail.calls),
+          sessions: Array.isArray(detail && detail.sessions) ? detail.sessions : [],
+        }
+      }
+      try {
+        window.MeruUsage = {
+          version: '3.37.4',
+          today: liveToday,
+          async show(options) {
+            const detail = await liveToday()
+            if (typeof achievementNotify === 'function') {
+              await achievementNotify(detail.total, { force: true, live: detail, options })
+            } else if (window.MeruAchievement && typeof window.MeruAchievement.show === 'function') {
+              window.MeruAchievement.show({
+                value: Math.round(detail.total).toLocaleString('en-US'),
+                unit: 'Tokens',
+                frame: 'modern',
+                mode: 'center',
+                duration: 9500,
+              })
+            }
+            return detail
+          },
+          refresh: liveToday,
+        }
+      } catch (error) {}
       // 采样节奏自适应（用户 2026-12-10 定档）：平时 17 分钟一次，
       // 离门槛（默认一亿）还剩 ≤ 100 万 token 时 3 分钟一次，
       // 还剩 ≤ 7 万 token 时 1 分钟一次。只在「上一次刷新落定之后」
@@ -5622,19 +5666,31 @@ function speechCacheKey(messageId, voice, model) {
           } catch (error) {}
         }
 
-        const notify = (total) => {
+        /* 卡片上的数字必须是「此刻的真实用量」，不是采样到的那一份，也不是
+           `level * threshold` 这种凑整的里程碑值：17 分钟一次的采样到弹卡时
+           早就落后了，而按档位取整会显示成「100,000,000」——那个数根本没人用过。
+           `options.force` 由 `window.MeruUsage.show()` 传进来，手动弹卡时不看档位。 */
+        const notify = async (total, options = {}) => {
           const value = Number(total)
-          if (!state.enabled || state.showing) return
-          if (!Number.isFinite(value) || value < state.threshold) return
+          const force = options?.force === true
+          /* 手动调用（别的插件）不受「每日成就」开关约束，只有自动弹的那一路受。 */
+          if ((!state.enabled && !force) || state.showing) return
+          let live = options?.live && typeof options.live === 'object' ? options.live : null
+          if (live === null && typeof window?.MeruUsage?.today === 'function') {
+            try { live = await window.MeruUsage.today() } catch (error) { live = null }
+          }
+          const real = live && Number.isFinite(Number(live.total)) ? Number(live.total) : value
+          if (!Number.isFinite(real)) return
+          if (!force && real < state.threshold) return
           /* 每跨过一个 threshold 弹一次：一亿、两亿、三亿…… 已经弹过的档不再弹。 */
-          const level = Math.floor(value / state.threshold)
-          if (level <= state.shownLevel) return
+          const level = Math.max(1, Math.floor(real / state.threshold))
+          if (!force && level <= state.shownLevel) return
           state.showing = true
           loadComponent()
             .then((api) => {
               if (!api || typeof api.show !== 'function') return
               api.show({
-                value: (level * state.threshold).toLocaleString('en-US'),
+                value: Math.round(real).toLocaleString('en-US'),
                 unit: 'Tokens',
                 bg: state.assetBase + 'bg.webp',
                 character: state.assetBase + 'character.webp',
@@ -5643,7 +5699,7 @@ function speechCacheKey(messageId, voice, model) {
                 duration: 9500,
                 sound: true,
               })
-              claim(value, level)
+              claim(real, level)
             })
             .catch(() => {})
             .then(() => { state.showing = false })
