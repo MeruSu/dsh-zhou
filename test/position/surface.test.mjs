@@ -14,6 +14,7 @@ import {
   nextLoaded,
   renderCatalogLine,
   renderCatalogText,
+  CATALOG_HINT,
   visibleToolNames,
 } from '../../lib/position/surface.js'
 import { groupsFromTable, makeRow } from '../../lib/position/table.js'
@@ -122,11 +123,13 @@ test('classifyTools partitions the registry, and each tool lands in exactly one 
   )
 })
 
-test('an ungrouped tool is callable — not being filed is not the same as being banned', () => {
+test('an ungrouped tool has no group line, so it never enters the prompt', () => {
   const out = classify()
   const visible = visibleToolNames(out, NONE, POSITION)
   assert.equal(out.ungrouped.includes('mcp__lone__ping'), true)
-  assert.equal(visible.has('mcp__lone__ping'), true)
+  assert.equal(visible.has('mcp__lone__ping'), false, 'no line to open, and `get` only claims a group member')
+  // 不是禁用，所以仍然可调（调用面由 runtime 的 allowed 决定）；只是没有 schema 进 prompt。
+  assert.equal(out.disabled.includes('mcp__lone__ping'), false)
 })
 
 test('a position without a sheet still runs on the old group library', () => {
@@ -158,12 +161,12 @@ test('a sheet that carries groups ignores a library passed alongside it', () => 
 
 /* ------------------------------------------------------------- visibility */
 
-test('open/closed no longer decides callability; only disabled does', () => {
+test('a group member is injected only while its group is open', () => {
   const out = classify()
   const closed = visibleToolNames(out, NONE, POSITION)
-  // 2026-12-15 定档：`more` 组不再需要 open；开组只影响目录文字。
-  assert.equal(closed.has('mcp__merumem__recall'), true)
-  assert.equal(closed.has('mcp__serena__find'), true)
+  // 2026-12-15 用户口径：组在 prompt 里只是一行描述，open 才注入组内 schema。
+  assert.equal(closed.has('mcp__merumem__recall'), false)
+  assert.equal(closed.has('mcp__serena__find'), false)
 
   const opened = nextLoaded(NONE, { action: 'load', group: 'g-mem' }, { position: POSITION, gated: out })
   assert.equal(opened.changed, true)
@@ -171,15 +174,15 @@ test('open/closed no longer decides callability; only disabled does', () => {
   const visible = visibleToolNames(out, opened.loaded, POSITION)
   assert.equal(visible.has('mcp__merumem__recall'), true, 'opening a group reveals every row it holds')
   assert.equal(visible.has('mcp__merumem__remember'), true)
-  assert.equal(visible.has('mcp__serena__find'), true, 'another group is still callable — closing it is catalog-only')
+  assert.equal(visible.has('mcp__serena__find'), false, 'another group stays closed until its own line is opened')
 })
 
-test('the __more__ drawer only changes the catalog text, never the tool set', () => {
+test('the __more__ drawer is text only; opening a group under it is what injects', () => {
   const out = classify()
   const drawer = nextLoaded(NONE, { action: 'load', group: MORE_GROUP_ID }, { position: POSITION, gated: out })
   assert.equal(drawer.changed, true)
   const visible = visibleToolNames(out, drawer.loaded, POSITION)
-  assert.equal(visible.has('mcp__serena__find'), true, 'already callable before the drawer is opened')
+  assert.equal(visible.has('mcp__serena__find'), false, 'the drawer lists the groups, it does not open them')
 
   const group = nextLoaded(drawer.loaded, { action: 'load', group: 'g-code' }, { position: POSITION, gated: out })
   assert.equal(group.changed, true)
@@ -368,27 +371,27 @@ test('matchesToolFilter is a case-insensitive substring over the name and the to
 
 /* ------------------------------------------------------ meru enhanced mode */
 
-test('unfiled tools are callable on both surfaces; only the catalog treats them differently', () => {
+test('an unfiled tool reaches the prompt only where the surface admits the baseline', () => {
   const enhanced = { ...POSITION, surface: 'meru-enhanced' }
   const plain = classifyTools(TOOLS, POSITION)
   const wide = classifyTools(TOOLS, enhanced)
   const unfiled = TOOLS.find((entry) => !isHostTool(entry) && entry.name === 'mcp__lone__ping').name
 
   assert.equal(plain.ungrouped.includes(unfiled), true)
-  assert.equal(visibleToolNames(plain, { groups: [], tools: [] }, POSITION).has(unfiled), true)
+  assert.equal(visibleToolNames(plain, { groups: [], tools: [] }, POSITION).has(unfiled), false, 'plain has no line for it either')
 
   assert.equal(wide.baseline.includes(unfiled), true)
   assert.equal(wide.ungrouped.includes(unfiled), false)
   assert.equal(visibleToolNames(wide, { groups: [], tools: [] }, enhanced).has(unfiled), true)
 })
 
-test('meru-enhanced still hides disabled tools; unopened groups stay callable', () => {
+test('meru-enhanced still hides disabled tools; unopened groups stay out of the prompt', () => {
   const enhanced = { ...POSITION, surface: 'meru-enhanced' }
   const classified = classifyTools(TOOLS, enhanced)
   const visible = visibleToolNames(classified, { groups: [], tools: [] }, enhanced)
 
   assert.equal(visible.has('mcp__off__quiet'), false)
-  assert.equal(visible.has('mcp__serena__find'), true, 'a closed group is catalog-only now')
+  assert.equal(visible.has('mcp__serena__find'), false, 'a closed group contributes its line, not its schemas')
   assert.equal(visible.has('mcp__lone__ping'), true, 'baseline stays visible')
 })
 
@@ -396,4 +399,18 @@ test('a position without a surface field is plain (old files never widen)', () =
   assert.equal(Object.hasOwn(POSITION, 'surface'), false)
   const classified = classifyTools(TOOLS, POSITION)
   assert.deepEqual(classified.baseline, [])
+})
+
+test('every group line tells the model how to see member parameters, and the drawer line does not', () => {
+  const lines = renderCatalogText([
+    { id: 'g-mem', name: 'g-mem', description: '记忆 MCP', tools: ['a', 'b'], level: 'group' },
+    { id: '__more__', name: '更多工具组', description: '另有 3 组', tools: [{}, {}], level: 'more' },
+  ]).split('\n')
+  const group = lines.find((line) => line.startsWith('- g-mem'))
+  assert.ok(group.endsWith(CATALOG_HINT), group)
+  // The drawer line counts groups, not tools; its members are groups, and each
+  // of those carries the hint when the drawer is open. Adding it here would
+  // tell the model to open a group that does not exist under that name.
+  const drawer = lines.find((line) => line.startsWith('- 更多工具组'))
+  assert.equal(drawer.includes('mps_tool_list({open})'), false)
 })

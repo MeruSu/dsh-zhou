@@ -82,7 +82,10 @@ const lastAllow = (agent) => {
   return rule.allow
 }
 
-test('install mounts the sections; only disabled rows are held back', () => {
+/** What the dispatch gate will let through — the set `enforce.js` reads. */
+const callable = (runtime, id = 's1') => runtime.states.get(id)?.allowed ?? new Set()
+
+test('install mounts the sections; group members stay out of the prompt until opened', () => {
   const agent = fakeAgent('s1')
   const runtime = new PositionRuntime({ readStore: () => fakeStore({ surface: 'meru-enhanced' }) })
   const result = runtime.install(agent, deps(agent))
@@ -91,15 +94,18 @@ test('install mounts the sections; only disabled rows are held back', () => {
   const allow = lastAllow(agent)
   assert.ok(!allow.includes('mcp__off__quiet'), 'disabled is not allowed')
   assert.ok(allow.includes('mcp__other__thing'), 'unfiled is baseline in meru-enhanced')
-  // 2026-12-15 定档：`more` / 组内工具不再需要 open 或 get，只有 `disabled` 才拦。
-  assert.ok(allow.includes('mcp__mem__recall'), 'a group member is callable without opening it')
+  // 2026-12-15 用户口径：组在 prompt 里只该是一行描述，组内 schema 打开才注入。
+  assert.ok(!allow.includes('mcp__mem__recall'), 'a group member is not in the prompt before its group opens')
   assert.ok(allow.includes('bash'), 'base stays visible')
+  // 但「看不见」不等于「调不了」：调用由 enforce.js 读 `state.allowed` 决定。
+  assert.ok(callable(runtime).has('mcp__mem__recall'), 'and it is still callable without opening')
+  assert.ok(!callable(runtime).has('mcp__off__quiet'), 'disabled stays uncallable')
   // The management tools are global now, so nothing is registered per Agent —
   // `install` only mounts sections and installs the filter.
   assert.deepEqual(agent.ctx.scope.registered, [], 'no per-Agent registration')
 })
 
-test('loading a group no longer decides callability — it already was callable', () => {
+test('opening a group is what puts its schemas in the prompt', () => {
   const agent = fakeAgent('s1')
   const runtime = new PositionRuntime({ readStore: () => fakeStore() })
   runtime.install(agent, deps(agent))
@@ -111,18 +117,20 @@ test('loading a group no longer decides callability — it already was callable'
   assert.deepEqual(loaded.loaded.groups, ['g-mem'])
 
   const allow = lastAllow(agent)
-  assert.ok(allow.includes('mcp__mem__recall'), 'still callable after opening')
-  assert.ok(allow.includes('mcp__other__thing'), 'unfiled tools stay callable too')
+  assert.ok(allow.includes('mcp__mem__recall'), 'the opened group is now in the prompt')
+  assert.ok(!allow.includes('mcp__other__thing'), 'a plain card still keeps unfiled tools out of the prompt')
+  assert.ok(callable(runtime).has('mcp__other__thing'), 'though they were callable all along')
 })
 
-test('unloading does not make a tool uncallable any more', () => {
+test('closing a group takes its schemas back out, and leaves it callable', () => {
   const agent = fakeAgent('s1')
   const runtime = new PositionRuntime({ readStore: () => fakeStore() })
   runtime.install(agent, deps(agent))
   runtime.applyLoad(agent, { action: 'load', group: 'g-mem' }, deps(agent))
   runtime.applyLoad(agent, { action: 'unload', group: 'g-mem' }, deps(agent))
 
-  assert.ok(lastAllow(agent).includes('mcp__mem__recall'), 'unload is catalog-only now')
+  assert.ok(!lastAllow(agent).includes('mcp__mem__recall'), 'closing hides the schemas again')
+  assert.ok(callable(runtime).has('mcp__mem__recall'), 'closing never makes a tool uncallable')
 })
 
 test('banning a group takes its tools out of the visible set on the next refresh', () => {
@@ -143,6 +151,7 @@ test('banning a group takes its tools out of the visible set on the next refresh
 
   assert.equal(refreshed.ok, true)
   assert.ok(!lastAllow(agent).includes('mcp__mem__recall'), 'a banned group is not visible even though it was opened')
+  assert.ok(!callable(runtime).has('mcp__mem__recall'), 'and it cannot be called either')
   assert.deepEqual(runtime.snapshot('s1').entries.map((entry) => entry.id), [], 'and it is gone from the catalog')
 })
 
@@ -154,7 +163,8 @@ test('meru-enhanced admits unfiled tools but still hides disabled ones', () => {
   const allow = lastAllow(agent)
   assert.ok(allow.includes('mcp__other__thing'), 'baseline is visible')
   assert.ok(!allow.includes('mcp__off__quiet'), 'disabled still wins')
-  assert.ok(allow.includes('mcp__mem__recall'), 'group members are callable without opening')
+  assert.ok(!allow.includes('mcp__mem__recall'), 'group members are still behind their group line')
+  assert.ok(callable(runtime).has('mcp__mem__recall'), 'and still callable without opening')
 })
 
 test('a tool the Host registers later is invisible until it is filed', () => {
@@ -232,8 +242,9 @@ test('compaction forgets what was opened', () => {
   runtime.forgetLoaded(agent, deps(agent))
 
   assert.equal(runtime.snapshot('s1').entries.length, 1, 'the catalog comes back')
-  // 可调性不再随开关变：压缩只把目录清零，工具本身仍然可调（只拦 disabled）。
-  assert.ok(lastAllow(agent).includes('mcp__mem__recall'), 'compaction resets the catalog, not the gate')
+  assert.ok(!lastAllow(agent).includes('mcp__mem__recall'), 'compaction drops the opened group from the prompt too')
+  // 可调性不随开关变：压缩只清目录，工具本身仍然可调（只拦 disabled）。
+  assert.ok(callable(runtime).has('mcp__mem__recall'), 'compaction resets the catalog, not the gate')
 })
 
 test('a plain position registers nothing per Agent but still narrows', () => {
@@ -242,7 +253,8 @@ test('a plain position registers nothing per Agent but still narrows', () => {
   runtime.install(agent, deps(agent))
 
   assert.deepEqual(agent.ctx.scope.registered, [], 'global registration leaves the Agent scope empty')
-  assert.ok(lastAllow(agent).includes('mcp__other__thing'), 'unfiled tools are only listed apart, not blocked')
+  assert.ok(!lastAllow(agent).includes('mcp__other__thing'), 'unfiled tools have no group line, so they stay out')
+  assert.ok(callable(runtime).has('mcp__other__thing'), 'apart from the prompt, but callable')
 })
 
 test('mps_tool_root is offered to every Session since 3.34.9', () => {
@@ -377,7 +389,7 @@ test('a narrowing Agent view does not shrink the allowed set', () => {
   assert.ok(second.includes('mcp__other__thing'), 'and so does an unfiled one')
 })
 
-test('the allowed set is kept for the dispatch gate, and follows an open', () => {
+test('the callable set is kept for the dispatch gate, and an open only changes the prompt', () => {
   // 3.37.0: `restrict` only hides; the gate at dispatch reads `state.allowed`.
   // If this set is not maintained the gate silently allows everything, which is
   // exactly the bug it exists to fix — so the bookkeeping is pinned here, next
@@ -385,13 +397,16 @@ test('the allowed set is kept for the dispatch gate, and follows an open', () =>
   const agent = fakeAgent('s1')
   const runtime = new PositionRuntime({ readStore: () => fakeStore() })
   runtime.install(agent, deps(agent))
-  assert.deepEqual([...runtime.states.get('s1').allowed].sort(), [...lastAllow(agent)].sort())
   assert.ok(!runtime.states.get('s1').allowed.has('mcp__off__quiet'))
+  assert.ok(runtime.states.get('s1').allowed.has('mcp__mem__recall'), 'callable without opening')
+  const before = [...runtime.states.get('s1').allowed].sort()
+  assert.ok(!lastAllow(agent).includes('mcp__mem__recall'), 'but not yet in the prompt')
 
   runtime.applyLoad(agent, { action: 'load', group: 'g-mem' }, deps(agent))
   const after = runtime.states.get('s1').allowed
   assert.ok(after.has('mcp__mem__recall'), 'the opened group is callable')
-  assert.deepEqual([...after].sort(), [...lastAllow(agent)].sort())
+  assert.deepEqual([...after].sort(), before, 'opening changes the prompt, not the callable set')
+  assert.ok(lastAllow(agent).includes('mcp__mem__recall'), 'the opened group joined the prompt')
 })
 
 test('a card with no sheet leaves the gate silent', () => {

@@ -1,3 +1,10 @@
+## 3.37.9
+
+- 改（用户 2026-12-15 要求）：「不常用组 看一次也是只看到更多的组描述，而不是全部的工具的 schema」。四档回到真实语义：`lib/position/surface.js` 的 `visibleToolNames()` 现在只返回**要进 prompt 的 schema** —— 宿主工具 + `base` + 已 `open` 组的成员 + 已 `get` 领取的单件（未归组的工具只有 `get` 这一道门）；`disabled` 永远排除。空会话不再为 91 件常驻工具付 23.7K token。
+- 拆开两套集合（`lib/position/runtime.js`）：`allow` 决定**看不看得见**（喂给 `restrict`），`state.allowed` 决定**能不能调**（`enforce.js` 在派发层读它），后者是「除禁用外全部」——按 12-15 定档，隐藏 schema 不该让调用悄悄失败。新增 `state.injected` 与 `state.estimatedTokens`；`refresh` 的返回值也带上 `injected` / `callable` / `estimatedTokens`。
+- 目录每一行加固定提示 `· 参数见 mps_tool_list({open} 整组 / {get:[名]} 单个)`（`CATALOG_HINT`），不占 `CATALOG_LINE_MAX` 的预算——成员 schema 不在 prompt 里，得让模型知道怎么取参数。
+- 测试：`test/position/{surface,runtime,gate-stale}.test.mjs` 同步改写，钉住「base 才注入」「open 后注入、close 后消失」「未归组只有 get 能取」「禁用永不注入也不可调」。
+
 ## 3.37.8
 
 - 修（用户报「点了分叉，出来的是宿主原本的那个」）：0.3 之后 Web UI 拿到的可能不是我们打过补丁的那个 `sessionController` 实例，于是 `fork` 的接管从未被调用。`lib\chief\fork-cards.js` 的 `install()` 现在**同时**给实例和它的类原型打补丁，并在 `takeover.log` 里记下实际打在哪一层（`instance` / `prototype` / `instance+prototype`）。

@@ -169,15 +169,15 @@ const step = (host) => host.ctx.emit('agent/pre-step', { agent: { id: 's1' } }, 
 
 /* ---------------------------------------------------------- open a group */
 
-test('开组只动目录：more 组成员本来就调得动', async () => {
+test('开组把组成员放进 prompt：未开时只有那一行描述', async () => {
   const host = fakeHost()
   const agent = fakeAgent('s1')
   host.agents.push(agent)
   await withHome(host.home, async () => {
     apply(host.ctx)
     host.ctx.emit('agent/created', { agent })
-    // 2026-12-15 定档：more 不是闸门，只有 disabled 才拦。
-    assert.ok(allowOf(agent).includes('ego_open'), '开组前 more 组成员就可调')
+    // 2026-12-15 用户口径：组在 prompt 里只是一行描述，open 才注入组内 schema。
+    assert.ok(!allowOf(agent).includes('ego_open'), '开组前组内 schema 不在 prompt 里')
 
     const value = await host.toolNamed('mps_tool_list').execute({ open: GROUP }, { agent: { id: 's1' } })
     assert.equal(value.writing, true)
@@ -185,13 +185,13 @@ test('开组只动目录：more 组成员本来就调得动', async () => {
 
     const allow = allowOf(agent)
     for (const member of ['ego_open', 'ego_eval', 'ego_finish', 'ego_tabs']) {
-      assert.ok(allow.includes(member), `${member} 开组后仍可调（实际：${allow.join(', ')}）`)
+      assert.ok(allow.includes(member), `${member} 开组后进入 prompt（实际：${allow.join(', ')}）`)
     }
   })
   rmSync(host.home, { recursive: true, force: true })
 })
 
-test('关组不会把工具收回：收回只由 disabled 决定', async () => {
+test('关组把组内 schema 移出 prompt', async () => {
   const host = fakeHost()
   const agent = fakeAgent('s1')
   host.agents.push(agent)
@@ -200,25 +200,25 @@ test('关组不会把工具收回：收回只由 disabled 决定', async () => {
     host.ctx.emit('agent/created', { agent })
     await host.toolNamed('mps_tool_list').execute({ open: GROUP }, { agent: { id: 's1' } })
     step(host)
-    assert.ok(allowOf(agent).includes('ego_open'), '前置：开组已生效')
+    assert.ok(allowOf(agent).includes('ego_open'), '前置：开组已把 schema 注入')
 
     await host.toolNamed('mps_tool_list').execute({ close: GROUP }, { agent: { id: 's1' } })
     step(host)
-    assert.ok(allowOf(agent).includes('ego_open'), '关组之后照样可调')
+    assert.ok(!allowOf(agent).includes('ego_open'), '关组之后 schema 退出 prompt')
   })
   rmSync(host.home, { recursive: true, force: true })
 })
 
 /* ---------------------------------------------------------- change a tier */
 
-test('mps_tool_root 把 more 改成 base：盘上 tier 变化，可调性不变', async () => {
+test('mps_tool_root 把 more 改成 base：不用 open 也进 prompt', async () => {
   const host = fakeHost()
   const agent = fakeAgent('s1')
   host.agents.push(agent)
   await withHome(host.home, async () => {
     apply(host.ctx)
     host.ctx.emit('agent/created', { agent })
-    assert.ok(allowOf(agent).includes('ego_open'), '前置：more 组成员本来就可调')
+    assert.ok(!allowOf(agent).includes('ego_open'), '前置：more 组成员不在 prompt 里')
 
     const value = await host.toolNamed('mps_tool_root')
       .execute({ mode: 'row', rows: [{ tool: 'ego_open', tier: '常驻' }] }, { agent: { id: 's1' } })
@@ -230,7 +230,7 @@ test('mps_tool_root 把 more 改成 base：盘上 tier 变化，可调性不变'
 
     assert.ok(
       allowOf(agent).includes('ego_open'),
-      `改成常驻之后依然可调（实际：${allowOf(agent).join(', ')}）`,
+      `改成常驻之后进 prompt（实际：${allowOf(agent).join(', ')}）`,
     )
   })
   rmSync(host.home, { recursive: true, force: true })
@@ -243,8 +243,10 @@ test('手写 positions.json 改成 disabled，下一次 pre-step 就把工具收
   await withHome(host.home, async () => {
     apply(host.ctx)
     host.ctx.emit('agent/created', { agent })
+    await host.toolNamed('mps_tool_list').execute({ open: GROUP }, { agent: { id: 's1' } })
     step(host)
-    assert.ok(allowOf(agent).includes('ego_open'), '前置：手改前可调')
+    // 前提改成「已开组、schema 已注入」：收窄与否要看得见才谈得上收回。
+    assert.ok(allowOf(agent).includes('ego_open'), '前置：开组后可见')
 
     // The documented escape hatch: a human edits the file, no tool runs, nothing
     // fires `tools/change`. Only the file's own mtime can say "the sheet moved".
