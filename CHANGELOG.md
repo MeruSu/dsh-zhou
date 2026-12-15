@@ -1,3 +1,7 @@
+## 3.37.7
+
+- 修（用户报「speak 一直显示 3 个在排队」）：`lib\chief\speech-runtime.js` 里只有 `enqueue` / `takeNext` 会清过期项，而面板上的排队数是 `pending()` 直接读 `mailbox.length`——没人在播的时候这个数字永远冻在 3。现在把过期清理抽成 `pruneMailbox()`，`enqueue` / `takeNext` / `pending()` 三处统一先清再报数。
+- 测试：`test\chief\speech-runtime.test.mjs` 新增「pending() 读的时候就把过期项清掉」，与原有「队列没人轮询会过期」并列。
 ## 3.37.6
 
 - 加（用户要求 2026-12-15）：**点一下成就卡就收起**。把原有收起逻辑抽成 `hideNow()`（`achievement\meru-achievement.js`），悬停离开的定时收起与新增的 `card.addEventListener('click', hideNow)` 都走同一条路径——沿用原来的 `hide` 类 + `maPopOut` 动画 + 700ms 清 DOM，没有新动画、没有新元素。

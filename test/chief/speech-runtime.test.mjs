@@ -128,6 +128,18 @@ test('a queue nobody polled expires instead of jamming at queueLimit', async () 
   assert.equal(runtime.takeNext(), null)
 })
 
+test('pending() reports the live backlog, not the stale one', async () => {
+  /* 2026-12-15 用户报「一直显示 3 个在排队」：面板读的是 pending()，而之前
+     只有 enqueue/takeNext 会清过期项，于是没人播的时候数字就冻在 3。 */
+  const { runtime } = makeRuntime({ queueLimit: 3, autoExpireSeconds: 1 })
+  for (const text of ['一。', '二。', '三。']) assert.equal(runtime.enqueue({ text, priority: 2 }).ok, true)
+  assert.equal(runtime.pending(), 3, 'fresh backlog is reported as is')
+
+  await new Promise((done) => setTimeout(done, 1100))
+  assert.equal(runtime.pending(), 0, 'stale backlog is cleared by the read itself')
+  assert.equal(runtime.pending(), 0, 'and it stays cleared')
+})
+
 test('publicConfig never carries the key', () => {
   const { runtime } = makeRuntime({ apiKey: 'sk-live-secret' })
   const view = runtime.publicConfig()
