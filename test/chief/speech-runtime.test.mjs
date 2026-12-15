@@ -113,6 +113,21 @@ test('the queue refuses a newcomer when every queued item was asked for', () => 
   assert.match(refused.message, /queueLimit/)
 })
 
+test('a queue nobody polled expires instead of jamming at queueLimit', async () => {
+  /* 2026-12-15: three clips sat in the mailbox because the page never polled, and
+     every later call got E_SPEAK_QUEUE_FULL forever. `autoExpireSeconds` was in
+     the config and in publicConfig but nothing read it. */
+  const { runtime } = makeRuntime({ queueLimit: 3, autoExpireSeconds: 1 })
+  for (const text of ['一。', '二。', '三。']) assert.equal(runtime.enqueue({ text, priority: 2 }).ok, true)
+  assert.equal(runtime.enqueue({ text: '四。', priority: 2 }).code, 'E_SPEAK_QUEUE_FULL', 'full while fresh')
+
+  await new Promise((done) => setTimeout(done, 1100))
+  const late = runtime.enqueue({ text: '四。', priority: 2 })
+  assert.equal(late.ok, true, 'stale items made room')
+  assert.equal(runtime.takeNext().id, late.id, 'the stale ones are gone, not spoken')
+  assert.equal(runtime.takeNext(), null)
+})
+
 test('publicConfig never carries the key', () => {
   const { runtime } = makeRuntime({ apiKey: 'sk-live-secret' })
   const view = runtime.publicConfig()

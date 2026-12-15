@@ -1,3 +1,8 @@
+## 3.37.3
+
+- 修：`mps_speak` 的队列会永久卡满。`autoExpireSeconds` 一直在 `speech.json` 和 `publicConfig()` 里，但**没有任何代码读它**；队列只在浏览器 `takeNext()` 时才出队，页面没开、客户端插件没起、或中途刷新过，三条就能一直占着，之后每次调用都回 `E_SPEAK_QUEUE_FULL`。现在 `enqueue` 在检查上限之前先丢掉过期的，`takeNext` 也会跳过过期项（`lib/chief/speech-runtime.js`），默认 90 秒。
+- 新增 1 条回归用例（`test/chief/speech-runtime.test.mjs`：新鲜时满、过期后让位、过期的不被念出来）。
+
 ## 3.37.2
 
 - 改：`mps_tool_list({get})` 领来的工具，闲置回收窗口从 28 次调用放宽到 **200** 次（`lib/position/recent.js:25` TOOL_WINDOW）。单个 schema 只值几百 token，丢了却要模型重新想起它的存在再领一次；200 次之后基本等价于「活到 compaction 或会话结束」，而这两处本来就会清空 tracker。开组（`{open}`）的 7 次窗口不变——组是整包，贵。
