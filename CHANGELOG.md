@@ -1,3 +1,7 @@
+## 3.37.2
+
+- 改：`mps_tool_list({get})` 领来的工具，闲置回收窗口从 28 次调用放宽到 **200** 次（`lib/position/recent.js:25` TOOL_WINDOW）。单个 schema 只值几百 token，丢了却要模型重新想起它的存在再领一次；200 次之后基本等价于「活到 compaction 或会话结束」，而这两处本来就会清空 tracker。开组（`{open}`）的 7 次窗口不变——组是整包，贵。
+
 ## 3.37.1
 
 - 修：改职位表或开组之后，执行层门控仍按旧白名单拒工具（报 unknown tool，只有重启才好）。三处原因：mps_tool_list 的 open/get 把假 Agent 和错误依赖包传给 applyLoad，重算直接抛错；mps_tool_root 写表后没有 markDirty；外部改盘（手改 json、跨进程）没有触发点。现在 open/close/get/root 写成功后都标脏，agent/pre-step 比对三个 json 的 mtime，变了也会重算——改完下一条消息生效，不用重启。
