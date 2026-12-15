@@ -1,3 +1,9 @@
+## 3.37.5
+
+- 改（用户定档 2026-12-15）：「我们只拦禁用的，不禁用的可以直接调用，不需要 open 或者 get 就应该能调」。于是 `more`（不常用组）与「未归组」不再是闸门：`lib\position\surface.js` 的 `visibleToolNames()` 不再按 `loaded` 过滤，凡不属于 `disabled` 的工具一律进白名单；`open`/`close` 只影响目录文字的归类，不再是开关。
+- 目录末行的提示从「用 mps_tool_list({open:"<组名>"}) 打开」改成「以上工具都能直接调用；分组只决定这里怎么归类，只有「禁用」的不可调」。
+- 代价要说清：白名单变大意味着这些 schema 会进 prompt，`more` 原来省下的上下文不再省。要压体积只能删工具行或改成 `disabled`，`open` 不再帮忙。
+- 测试：`test\position\runtime.test.mjs`、`surface.test.mjs`、`gate-stale.test.mjs`、`index.test.mjs` 里凡断言「关组后不可调」「未归组不可见」「more 需开组」的用例，按新语义改写为反向断言（只有 `disabled` 才收回），并新增「手改 positions.json 成 disabled 会在下一轮被收回」这一条来继续守住 mtime 重算。
 ## 3.37.4
 
 - 修：token 成就卡片显示的是一个**从未发生过的整数**。原来弹卡时写的是 level * threshold（一亿、两亿…的整档值），而真正的当日累计早就不止这个数；采样缓存又是 17 分钟一份，弹出来那一刻的数字同样落后。现在弹卡前先拉一次 getCalendar 的当日明细，卡面写**此刻的真实累计**（Math.round(real)），并把它记进已弹档位。

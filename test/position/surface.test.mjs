@@ -122,10 +122,11 @@ test('classifyTools partitions the registry, and each tool lands in exactly one 
   )
 })
 
-test('an ungrouped tool is not visible, and loading it by name cannot make it visible', () => {
+test('an ungrouped tool is callable — not being filed is not the same as being banned', () => {
   const out = classify()
-  const visible = visibleToolNames(out, { groups: [MORE_GROUP_ID], tools: ['mcp__lone__ping'] }, POSITION)
-  assert.equal(visible.has('mcp__lone__ping'), false)
+  const visible = visibleToolNames(out, NONE, POSITION)
+  assert.equal(out.ungrouped.includes('mcp__lone__ping'), true)
+  assert.equal(visible.has('mcp__lone__ping'), true)
 })
 
 test('a position without a sheet still runs on the old group library', () => {
@@ -157,11 +158,12 @@ test('a sheet that carries groups ignores a library passed alongside it', () => 
 
 /* ------------------------------------------------------------- visibility */
 
-test('a group that is closed hides its tools; opening it reveals them for the rest of the Session', () => {
+test('open/closed no longer decides callability; only disabled does', () => {
   const out = classify()
   const closed = visibleToolNames(out, NONE, POSITION)
-  assert.equal(closed.has('mcp__merumem__recall'), false)
-  assert.equal(closed.has('mcp__serena__find'), false)
+  // 2026-12-15 定档：`more` 组不再需要 open；开组只影响目录文字。
+  assert.equal(closed.has('mcp__merumem__recall'), true)
+  assert.equal(closed.has('mcp__serena__find'), true)
 
   const opened = nextLoaded(NONE, { action: 'load', group: 'g-mem' }, { position: POSITION, gated: out })
   assert.equal(opened.changed, true)
@@ -169,15 +171,15 @@ test('a group that is closed hides its tools; opening it reveals them for the re
   const visible = visibleToolNames(out, opened.loaded, POSITION)
   assert.equal(visible.has('mcp__merumem__recall'), true, 'opening a group reveals every row it holds')
   assert.equal(visible.has('mcp__merumem__remember'), true)
-  assert.equal(visible.has('mcp__serena__find'), false, 'another group stays closed')
+  assert.equal(visible.has('mcp__serena__find'), true, 'another group is still callable — closing it is catalog-only')
 })
 
-test('more is two levels: opening __more__ alone reveals no tool', () => {
+test('the __more__ drawer only changes the catalog text, never the tool set', () => {
   const out = classify()
   const drawer = nextLoaded(NONE, { action: 'load', group: MORE_GROUP_ID }, { position: POSITION, gated: out })
   assert.equal(drawer.changed, true)
   const visible = visibleToolNames(out, drawer.loaded, POSITION)
-  assert.equal(visible.has('mcp__serena__find'), false, 'the drawer lists groups, not tools')
+  assert.equal(visible.has('mcp__serena__find'), true, 'already callable before the drawer is opened')
 
   const group = nextLoaded(drawer.loaded, { action: 'load', group: 'g-code' }, { position: POSITION, gated: out })
   assert.equal(group.changed, true)
@@ -244,7 +246,7 @@ test('renderCatalogText wraps the entries in the tag, marks a replacement and a 
   const plain = renderCatalogText(entries)
   assert.ok(plain.startsWith('<available_tool_groups>\n'))
   assert.ok(plain.endsWith('\n</available_tool_groups>'))
-  assert.ok(plain.includes('用 mps_tool_list({open:"<组名>"}) 打开'))
+  assert.ok(plain.includes('以上工具都能直接调用'))
   assert.ok(!plain.includes('这是完整替换'))
 
   const update = renderCatalogText(entries, { update: true })
@@ -254,14 +256,14 @@ test('renderCatalogText wraps the entries in the tag, marks a replacement and a 
   const reset = renderCatalogText(entries, { reset: true })
   assert.ok(reset.includes('会话被压缩，之前打开的组需重新打开'))
   const tail = reset.split('\n')
-  assert.equal(tail[tail.length - 2], '用 mps_tool_list({open:"<组名>"}) 打开，打开后本会话一直可见')
+  assert.equal(tail[tail.length - 2], '以上工具都能直接调用；分组只决定这里怎么归类，只有「禁用」的不可调')
 
   assert.equal(CATALOG_SOURCE_KIND, 'dsh-position-catalog')
 })
 
 test('an empty catalog still renders a usable block with the hint', () => {
   const text = renderCatalogText([])
-  assert.equal(text, '<available_tool_groups>\n用 mps_tool_list({open:"<组名>"}) 打开，打开后本会话一直可见\n</available_tool_groups>')
+  assert.equal(text, '<available_tool_groups>\n以上工具都能直接调用；分组只决定这里怎么归类，只有「禁用」的不可调\n</available_tool_groups>')
 })
 
 /* --------------------------------------------------------------- nextLoaded */
@@ -366,27 +368,27 @@ test('matchesToolFilter is a case-insensitive substring over the name and the to
 
 /* ------------------------------------------------------ meru enhanced mode */
 
-test('meru-enhanced keeps unfiled tools visible; plain hides them', () => {
+test('unfiled tools are callable on both surfaces; only the catalog treats them differently', () => {
   const enhanced = { ...POSITION, surface: 'meru-enhanced' }
   const plain = classifyTools(TOOLS, POSITION)
   const wide = classifyTools(TOOLS, enhanced)
   const unfiled = TOOLS.find((entry) => !isHostTool(entry) && entry.name === 'mcp__lone__ping').name
 
   assert.equal(plain.ungrouped.includes(unfiled), true)
-  assert.equal(visibleToolNames(plain, { groups: [], tools: [] }, POSITION).has(unfiled), false)
+  assert.equal(visibleToolNames(plain, { groups: [], tools: [] }, POSITION).has(unfiled), true)
 
   assert.equal(wide.baseline.includes(unfiled), true)
   assert.equal(wide.ungrouped.includes(unfiled), false)
   assert.equal(visibleToolNames(wide, { groups: [], tools: [] }, enhanced).has(unfiled), true)
 })
 
-test('meru-enhanced still hides disabled tools and unopened groups', () => {
+test('meru-enhanced still hides disabled tools; unopened groups stay callable', () => {
   const enhanced = { ...POSITION, surface: 'meru-enhanced' }
   const classified = classifyTools(TOOLS, enhanced)
   const visible = visibleToolNames(classified, { groups: [], tools: [] }, enhanced)
 
   assert.equal(visible.has('mcp__off__quiet'), false)
-  assert.equal(visible.has('mcp__serena__find'), false, 'gated group is closed')
+  assert.equal(visible.has('mcp__serena__find'), true, 'a closed group is catalog-only now')
   assert.equal(visible.has('mcp__lone__ping'), true, 'baseline stays visible')
 })
 

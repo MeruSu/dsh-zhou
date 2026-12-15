@@ -82,7 +82,7 @@ const lastAllow = (agent) => {
   return rule.allow
 }
 
-test('install mounts the sections and allows only what the position can see', () => {
+test('install mounts the sections; only disabled rows are held back', () => {
   const agent = fakeAgent('s1')
   const runtime = new PositionRuntime({ readStore: () => fakeStore({ surface: 'meru-enhanced' }) })
   const result = runtime.install(agent, deps(agent))
@@ -91,14 +91,15 @@ test('install mounts the sections and allows only what the position can see', ()
   const allow = lastAllow(agent)
   assert.ok(!allow.includes('mcp__off__quiet'), 'disabled is not allowed')
   assert.ok(allow.includes('mcp__other__thing'), 'unfiled is baseline in meru-enhanced')
-  assert.ok(!allow.includes('mcp__mem__recall'), 'a selected group starts closed')
+  // 2026-12-15 定档：`more` / 组内工具不再需要 open 或 get，只有 `disabled` 才拦。
+  assert.ok(allow.includes('mcp__mem__recall'), 'a group member is callable without opening it')
   assert.ok(allow.includes('bash'), 'base stays visible')
   // The management tools are global now, so nothing is registered per Agent —
   // `install` only mounts sections and installs the filter.
   assert.deepEqual(agent.ctx.scope.registered, [], 'no per-Agent registration')
 })
 
-test('loading a group makes its tool callable without a reload', () => {
+test('loading a group no longer decides callability — it already was callable', () => {
   const agent = fakeAgent('s1')
   const runtime = new PositionRuntime({ readStore: () => fakeStore() })
   runtime.install(agent, deps(agent))
@@ -110,18 +111,18 @@ test('loading a group makes its tool callable without a reload', () => {
   assert.deepEqual(loaded.loaded.groups, ['g-mem'])
 
   const allow = lastAllow(agent)
-  assert.ok(allow.includes('mcp__mem__recall'), 'the opened group is visible')
-  assert.ok(!allow.includes('mcp__other__thing'), 'nothing else is')
+  assert.ok(allow.includes('mcp__mem__recall'), 'still callable after opening')
+  assert.ok(allow.includes('mcp__other__thing'), 'unfiled tools stay callable too')
 })
 
-test('unloading closes it again', () => {
+test('unloading does not make a tool uncallable any more', () => {
   const agent = fakeAgent('s1')
   const runtime = new PositionRuntime({ readStore: () => fakeStore() })
   runtime.install(agent, deps(agent))
   runtime.applyLoad(agent, { action: 'load', group: 'g-mem' }, deps(agent))
   runtime.applyLoad(agent, { action: 'unload', group: 'g-mem' }, deps(agent))
 
-  assert.ok(!lastAllow(agent).includes('mcp__mem__recall'))
+  assert.ok(lastAllow(agent).includes('mcp__mem__recall'), 'unload is catalog-only now')
 })
 
 test('banning a group takes its tools out of the visible set on the next refresh', () => {
@@ -153,7 +154,7 @@ test('meru-enhanced admits unfiled tools but still hides disabled ones', () => {
   const allow = lastAllow(agent)
   assert.ok(allow.includes('mcp__other__thing'), 'baseline is visible')
   assert.ok(!allow.includes('mcp__off__quiet'), 'disabled still wins')
-  assert.ok(!allow.includes('mcp__mem__recall'), 'a selected group still starts closed')
+  assert.ok(allow.includes('mcp__mem__recall'), 'group members are callable without opening')
 })
 
 test('a tool the Host registers later is invisible until it is filed', () => {
@@ -231,7 +232,8 @@ test('compaction forgets what was opened', () => {
   runtime.forgetLoaded(agent, deps(agent))
 
   assert.equal(runtime.snapshot('s1').entries.length, 1, 'the catalog comes back')
-  assert.ok(!lastAllow(agent).includes('mcp__mem__recall'))
+  // 可调性不再随开关变：压缩只把目录清零，工具本身仍然可调（只拦 disabled）。
+  assert.ok(lastAllow(agent).includes('mcp__mem__recall'), 'compaction resets the catalog, not the gate')
 })
 
 test('a plain position registers nothing per Agent but still narrows', () => {
@@ -240,7 +242,7 @@ test('a plain position registers nothing per Agent but still narrows', () => {
   runtime.install(agent, deps(agent))
 
   assert.deepEqual(agent.ctx.scope.registered, [], 'global registration leaves the Agent scope empty')
-  assert.ok(!lastAllow(agent).includes('mcp__other__thing'), 'a plain sheet with rows still narrows')
+  assert.ok(lastAllow(agent).includes('mcp__other__thing'), 'unfiled tools are only listed apart, not blocked')
 })
 
 test('mps_tool_root is offered to every Session since 3.34.9', () => {

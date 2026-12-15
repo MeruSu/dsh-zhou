@@ -169,14 +169,15 @@ const step = (host) => host.ctx.emit('agent/pre-step', { agent: { id: 's1' } }, 
 
 /* ---------------------------------------------------------- open a group */
 
-test('开组之后，下一次 pre-step 的重算结果里含该组成员', async () => {
+test('开组只动目录：more 组成员本来就调得动', async () => {
   const host = fakeHost()
   const agent = fakeAgent('s1')
   host.agents.push(agent)
   await withHome(host.home, async () => {
     apply(host.ctx)
     host.ctx.emit('agent/created', { agent })
-    assert.ok(!allowOf(agent).includes('ego_open'), '开组前 more 组成员不在白名单')
+    // 2026-12-15 定档：more 不是闸门，只有 disabled 才拦。
+    assert.ok(allowOf(agent).includes('ego_open'), '开组前 more 组成员就可调')
 
     const value = await host.toolNamed('mps_tool_list').execute({ open: GROUP }, { agent: { id: 's1' } })
     assert.equal(value.writing, true)
@@ -184,13 +185,13 @@ test('开组之后，下一次 pre-step 的重算结果里含该组成员', asyn
 
     const allow = allowOf(agent)
     for (const member of ['ego_open', 'ego_eval', 'ego_finish', 'ego_tabs']) {
-      assert.ok(allow.includes(member), `${member} 必须在开组之后进入白名单（实际：${allow.join(', ')}）`)
+      assert.ok(allow.includes(member), `${member} 开组后仍可调（实际：${allow.join(', ')}）`)
     }
   })
   rmSync(host.home, { recursive: true, force: true })
 })
 
-test('关组之后，下一次 pre-step 的重算结果里不再含该组成员', async () => {
+test('关组不会把工具收回：收回只由 disabled 决定', async () => {
   const host = fakeHost()
   const agent = fakeAgent('s1')
   host.agents.push(agent)
@@ -203,21 +204,21 @@ test('关组之后，下一次 pre-step 的重算结果里不再含该组成员'
 
     await host.toolNamed('mps_tool_list').execute({ close: GROUP }, { agent: { id: 's1' } })
     step(host)
-    assert.ok(!allowOf(agent).includes('ego_open'), '关组之后必须收回，否则关组只是一句好话')
+    assert.ok(allowOf(agent).includes('ego_open'), '关组之后照样可调')
   })
   rmSync(host.home, { recursive: true, force: true })
 })
 
 /* ---------------------------------------------------------- change a tier */
 
-test('mps_tool_root 把 more 改成 base 之后，下一次 pre-step 的白名单里含它', async () => {
+test('mps_tool_root 把 more 改成 base：盘上 tier 变化，可调性不变', async () => {
   const host = fakeHost()
   const agent = fakeAgent('s1')
   host.agents.push(agent)
   await withHome(host.home, async () => {
     apply(host.ctx)
     host.ctx.emit('agent/created', { agent })
-    assert.ok(!allowOf(agent).includes('ego_open'), '前置：more 组成员开组前不在白名单')
+    assert.ok(allowOf(agent).includes('ego_open'), '前置：more 组成员本来就可调')
 
     const value = await host.toolNamed('mps_tool_root')
       .execute({ mode: 'row', rows: [{ tool: 'ego_open', tier: '常驻' }] }, { agent: { id: 's1' } })
@@ -229,13 +230,13 @@ test('mps_tool_root 把 more 改成 base 之后，下一次 pre-step 的白名�
 
     assert.ok(
       allowOf(agent).includes('ego_open'),
-      `改成常驻之后必须进白名单，不能等重启 Host（实际：${allowOf(agent).join(', ')}）`,
+      `改成常驻之后依然可调（实际：${allowOf(agent).join(', ')}）`,
     )
   })
   rmSync(host.home, { recursive: true, force: true })
 })
 
-test('手写 positions.json（没有任何工具调用）也会在下一次 pre-step 生效', async () => {
+test('手写 positions.json 改成 disabled，下一次 pre-step 就把工具收回', async () => {
   const host = fakeHost()
   const agent = fakeAgent('s1')
   host.agents.push(agent)
@@ -243,17 +244,17 @@ test('手写 positions.json（没有任何工具调用）也会在下一次 pre-
     apply(host.ctx)
     host.ctx.emit('agent/created', { agent })
     step(host)
-    assert.ok(!allowOf(agent).includes('ego_open'), '前置：手改之前不在白名单')
+    assert.ok(allowOf(agent).includes('ego_open'), '前置：手改前可调')
 
     // The documented escape hatch: a human edits the file, no tool runs, nothing
     // fires `tools/change`. Only the file's own mtime can say "the sheet moved".
     writeFileSync(positionPath(host.home), JSON.stringify({
       version: 1,
-      positions: { prunus: card(sheet().map((entry) => (entry.tool === 'ego_open' ? { ...entry, tier: 'base' } : entry))) },
+      positions: { prunus: card(sheet().map((entry) => (entry.tool === 'ego_open' ? { ...entry, tier: 'disabled' } : entry))) },
     }))
     step(host)
 
-    assert.ok(allowOf(agent).includes('ego_open'), '手改的表现在必须在下一条消息到达前被读进来')
+    assert.ok(!allowOf(agent).includes('ego_open'), '手改成 disabled 的必须在下一轮就被收回')
   })
   rmSync(host.home, { recursive: true, force: true })
 })

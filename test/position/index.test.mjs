@@ -134,7 +134,9 @@ test('one Agent is narrowed once, and a repeated event does not re-narrow it', (
   host.ctx.emit('agent/created', { agent })
 
   assert.equal(agent.ctx.get('tools').rules.length, 1, 'cold start installs exactly one restriction')
-  assert.deepEqual(agent.ctx.get('tools').rules[0], { allow: ['bash'] })
+  // 可调集合现在 = 所有非 disabled 的工具（2026-12-15 定档），所以白名单不再是
+  // 只剩 base 一行；这里断言的是「装了一次、且 base 在里面」。
+  assert.ok(agent.ctx.get('tools').rules[0].allow.includes('bash'), 'base stays allowed')
   rmSync(host.dir, { recursive: true, force: true })
 })
 
