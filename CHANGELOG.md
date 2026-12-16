@@ -1,6 +1,9 @@
-## 3.37.10
+## 3.37.11
 
 - 修（四档生效 / 幽灵工具过滤）：`lib/position/runtime.js` 在合并职位表前先捕获内核已知工具集 `known`，`allow` / `deny` / `state.allowed` 均与 `known` 取交集，避免职位表中残留的已卸载/改名幽灵工具导致 `tools.restrict()` 整次抛错 fail-open；并在 `catch` 中对 `unknown inherited tool(s)` 补一次剔除后重试兜底。
+
+## 3.37.10
+
 - 修（性能与清理）：`client.js` 中的 `todayObserver` 优先仅观察 `[data-slot="settings.launcher"]`，降级到 `document.body` 时关闭 `characterData` 监听以避免 AI 流式吐字高频同步触发 `paintToday()`；为回调增加 `200ms` 合并防抖，并在 `ctx.effect` 清理回调中补上 `todayObserver.disconnect()` 与定时器清理。
 
 ## 3.37.9
