@@ -2332,15 +2332,28 @@ window.__ModuleLoader__.load({
       refreshToday().then(scheduleToday, scheduleToday)
       // 这一条不取数：React 重渲染会把节点换掉，定时重画一次是兜底。
       const todayKeep = window.setInterval(paintToday, 60000)
+      let todayObserver = null
+      let todayPaintTimer = 0
       try {
-        const watch = document.querySelector('[data-slot="sidebar.settings"]') || document.body
-        const todayObserver = new MutationObserver(() => paintToday())
-        todayObserver.observe(watch, { childList: true, subtree: true, characterData: true })
+        const schedulePaintToday = () => {
+          if (todayPaintTimer) return
+          todayPaintTimer = window.setTimeout(() => {
+            todayPaintTimer = 0
+            paintToday()
+          }, 200)
+        }
+        const watch = document.querySelector('[data-slot="settings.launcher"]')
+          || document.querySelector('[data-slot="sidebar.settings"]')
+          || document.body
+        todayObserver = new MutationObserver(schedulePaintToday)
+        todayObserver.observe(watch, { childList: true, subtree: true, characterData: watch !== document.body })
       } catch (error) {}
       try {
         ctx.effect(() => () => {
           window.clearTimeout(todayTimer)
           window.clearInterval(todayKeep)
+          if (todayPaintTimer) { window.clearTimeout(todayPaintTimer); todayPaintTimer = 0 }
+          if (todayObserver) { todayObserver.disconnect(); todayObserver = null }
         }, 'dsh-meru-usage: today')
       } catch (error) {}
       try {
