@@ -85,7 +85,7 @@ test('a tool is a Host tool only when it is on the root allowlist', () => {
   assert.equal(isHostTool({ name: 'mcp__weird__thing', plugin: 'dsh-someone' }), false, 'the mcp__ prefix alone is enough')
   // A preset-mounted kernel tool is NOT a Host tool any more: the four tiers
   // cannot reach it, and pretending otherwise was the 3.36.0 bug.
-  assert.equal(isHostTool({ name: 'pwsh', plugin: '@deepseek-ai/dsh-tool-pwsh' }), false)
+  assert.equal(isHostTool({ name: 'pwsh', plugin: '@deepseek-ai/dsh-tool-pwsh' }), true)
   assert.equal(isHostTool({ name: 'mps_now', plugin: 'dsh-zhou' }), false, 'our own tools are extension tools')
   assert.equal(isHostTool({}), false)
   assert.equal(isHostTool(null), false)

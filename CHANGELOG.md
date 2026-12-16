@@ -1,3 +1,7 @@
+## 3.37.12
+
+- 修（紧急：`pwsh` / `read` 等核心宿主工具被四档收走）：DSH 0.3.0-rc.2 桌面端中 `read` / `write` / `edit` / `apply_patch` / `glob` / `grep` / `pwsh` / `read_image` / `todo_write` / `ask_user_question` / `exit_plan_mode` / `list_subagent_models` / `team_task_*` 均属于 `known inherited tools`，会受 `tools.restrict({ allow })` 过滤影响；此前它们被从 `lib/position/host-tools.js` 的 `BUILTIN_HOST_TOOLS` 中移除，3.37.11 让 `restrict()` 真正生效后导致这些核心工具因归入 `ungrouped` 而被藏掉。现全部恢复进 `BUILTIN_HOST_TOOLS` 白名单。
+
 ## 3.37.11
 
 - 修（四档生效 / 幽灵工具过滤）：`lib/position/runtime.js` 在合并职位表前先捕获内核已知工具集 `known`，`allow` / `deny` / `state.allowed` 均与 `known` 取交集，避免职位表中残留的已卸载/改名幽灵工具导致 `tools.restrict()` 整次抛错 fail-open；并在 `catch` 中对 `unknown inherited tool(s)` 补一次剔除后重试兜底。

@@ -135,15 +135,12 @@ test('the self-lock names are inside the Host allowlist', () => {
   }
 })
 
-test('preset-mounted kernel tools are NOT claimed as Host tools', () => {
-  // `preset-standard` mounts `read`/`write`/`edit`/`apply_patch`/`glob`/`grep`/
-  // `pwsh`/`todo_write` into the Agent scope, and an own-layer registration is
-  // answered before `restrict` is consulted (`dsh-tools\lib\index.js:639`).
-  // Claiming them here would be a guard that does nothing, so the list is gone
-  // on purpose: a position row naming one of them must still show up as a row
-  // the tiers are free to classify, not as a silently ignored Host entry.
-  for (const name of ['read', 'write', 'edit', 'apply_patch', 'glob', 'grep', 'pwsh', 'todo_write']) {
-    assert.equal(BUILTIN_HOST_TOOLS.includes(name), false, name)
-    assert.equal(hostToolSet().has(name), false, name)
+test('core kernel tools (read/write/edit/pwsh/etc.) ARE protected as Host tools', () => {
+  // In DSH 0.3.0-rc.2 desktop these appear in `known inherited tools` and ARE
+  // subject to `tools.restrict({ allow })`. Keeping them in BUILTIN_HOST_TOOLS
+  // ensures a position card can never strip `pwsh`/`read`/etc. from a session.
+  for (const name of ['read', 'write', 'edit', 'apply_patch', 'glob', 'grep', 'pwsh', 'todo_write', 'read_image', 'ask_user_question', 'exit_plan_mode']) {
+    assert.equal(BUILTIN_HOST_TOOLS.includes(name), true, name)
+    assert.equal(hostToolSet().has(name), true, name)
   }
 })
