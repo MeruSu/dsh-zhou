@@ -1,6 +1,6 @@
 {
   "name": "dsh-zhou",
-  "version": "3.37.12",
+  "version": "3.38.0",
   "description": "用周礼六官体制帮你的DSH自进化。",
   "type": "module",
   "exports": {
@@ -19,7 +19,8 @@
     "./preset-gui-host": "./preset-gui-host.js",
     "./approval-host": "./approval-host.js",
     "./tool-watch": "./tool-watch.js",
-    "./position": "./position.js"
+    "./position": "./position.js",
+    "./cot-injector": "./cot-injector.js"
   },
   "repository": {
     "type": "git",
@@ -38,7 +39,9 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "dsh-handoff-fork": "^0.4.0"
+    "dsh-handoff-fork": "^0.4.0",
+    "yaml": "^2.7.0",
+    "zod": "^3.24.2"
   },
   "files": [
     "temp-queue-host.js",
@@ -59,7 +62,8 @@
     "README.md",
     "approval-host.js",
     "tool-watch.js",
-    "position.js"
+    "position.js",
+    "cot-injector.js"
   ],
   "engines": {
     "node": ">=20",

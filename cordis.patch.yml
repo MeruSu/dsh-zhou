@@ -288,3 +288,10 @@
 - insert:
     - id: position
       name: dsh-zhou/position
+
+# 3.38.0 思维链上下文提醒（cot-injector）：每步扫描思维链并尾部注入提醒，
+# 注册安全单条修改工具 mps_rule_manage，及顶栏「提醒」两段式看板的 HTTP API。
+# 规则落盘于 <DSH_HOME>/dsh-zhou/cot-injector/rules.yaml，统计与静默落盘于同目录 data/rule-stats.json。
+- insert:
+    - id: cot-injector
+      name: dsh-zhou/cot-injector

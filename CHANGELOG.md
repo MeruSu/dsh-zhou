@@ -1,3 +1,11 @@
+## 3.38.0
+
+- **新增组件：思维链上下文提醒（`dsh-zhou/cot-injector`）**：
+  - **步间思维链扫描与 KV Cache 友好注入**（`lib/cot-injector/`）：默认按 `step` 边界在每步结束时扫描思维链（兼容 `ReasoningBlock`、`reasoning_content`、多段/未闭合 `<think>`），通过 `agent/pre-step` 将命中内容合并追加到消息尾部，不改写开头 System Prompt，单次匹配 `< 1ms`。
+  - **内置 MERU 本机 10 条默认规则**：首次启动自动落地至 `<DSH_HOME>/dsh-zhou/cot-injector/rules.yaml`（含 65532 代理与直连回退、ego 浏览器 `D:/下载` 通道、严禁开着 DSH 跑 pnpm、禁手动软链接、运行态文件保护、npm 发版、纯 ASCII sessionId、D 盘 USB 归档、四档铁律与防循环止损），支持热重载与非法配置自动回滚。
+  - **安全单条规则管理工具 `mps_rule_manage`**：强制指明 `rule_id` 且每次仅操作 1 条（支持 `list / get / create / update / mute / unmute`，不提供删除防误删），内置 `zod` + 正则校验、防过宽触发词护栏、`dry_run` + `test_cot` 现场验货、自动备份与原子落盘热生效，并加入 `BUILTIN_HOST_TOOLS`。
+  - **顶栏「提醒」两段式看板**（`client.js` + `/api/dsh-cot-injector/{rules,reload,mute}`）：挂在「备忘录」左侧，第一段小卡片展示规则总数、触发总次数、今日触发与总面板入口；第二段总面板支持筛选/搜索、查看加入时间/最近修改/总触发/近七天触发/人话说明/触发词/触发句、一键复制带 `mps_rule_manage` 指引的修改提示词，以及静默/取消静默开关。
+
 ## 3.37.12
 
 - 修（紧急：`pwsh` / `read` 等核心宿主工具被四档收走）：DSH 0.3.0-rc.2 桌面端中 `read` / `write` / `edit` / `apply_patch` / `glob` / `grep` / `pwsh` / `read_image` / `todo_write` / `ask_user_question` / `exit_plan_mode` / `list_subagent_models` / `team_task_*` 均属于 `known inherited tools`，会受 `tools.restrict({ allow })` 过滤影响；此前它们被从 `lib/position/host-tools.js` 的 `BUILTIN_HOST_TOOLS` 中移除，3.37.11 让 `restrict()` 真正生效后导致这些核心工具因归入 `ungrouped` 而被藏掉。现全部恢复进 `BUILTIN_HOST_TOOLS` 白名单。

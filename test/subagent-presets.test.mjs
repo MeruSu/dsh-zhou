@@ -50,6 +50,7 @@ const HOST_ROWS = [
   'achievement-host', // 0.9.0 每日 token 里程碑
   'mps-tools', // 3.34.1 起全局，不再逐预设各挂一份
   'position', // 3.32.0 职位
+  'cot-injector', // 3.38.0 思维链上下文提醒
 ];
 
 function blocks() {

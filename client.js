@@ -5848,6 +5848,669 @@ function speechCacheKey(messageId, voice, model) {
         }
       })()
 
+
+      /* === dsh-zhou/cot-injector: 顶栏「提醒」两段式看板（3.38.0） === */
+      ;(() => {
+        try {
+    const BTN_ID = 'meru-tb-cot-remind'
+    const MEMO_BTN_ID = 'meru-tb-memo'
+    const SUMMARY_ID = 'dsh-cot-summary-card'
+    const MODAL_ID = 'dsh-cot-panel-backdrop'
+    const STYLE_ID = 'dsh-cot-remind-style'
+    const API_BASE = '/api/dsh-cot-injector'
+
+    const SCOPE_LABELS = {
+      cot_only: '仅思维链',
+      output_only: '仅正文',
+      both: '思维链+正文',
+    }
+
+    const CSS = [
+      /* ---- Stage 1: Compact Summary Popover ---- */
+      '#' + SUMMARY_ID + '{',
+      '  position:fixed;top:var(--cot-card-top,40px);left:var(--cot-card-left,120px);',
+      '  width:308px;max-width:calc(100vw - 24px);z-index:2147483120;',
+      '  display:flex;flex-direction:column;border-radius:14px;overflow:hidden;',
+      '  background:var(--dsw-alias-bg-elevated,var(--dsw-alias-bg-l1,#fff));',
+      '  color:var(--dsw-alias-label-primary,#1f2328);',
+      '  border:1px solid var(--dsw-alias-border-l2,rgba(15,23,42,.14));',
+      '  box-shadow:0 14px 34px rgba(16,24,40,.18),0 2px 6px rgba(16,24,40,.08);',
+      '  font:inherit;font-size:13px;line-height:1.45;pointer-events:auto;-webkit-app-region:no-drag;',
+      '  animation:cot-pop-in 150ms cubic-bezier(.22,1,.36,1) both;',
+      '}',
+      '@keyframes cot-pop-in{from{opacity:0;transform:translateY(-6px) scale(.97)}to{opacity:1;transform:none}}',
+      '#' + SUMMARY_ID + ' *,#dsh-cot-panel-backdrop *{box-sizing:border-box}',
+      '.cot-pop-hd{display:flex;align-items:center;gap:6px;padding:11px 13px 9px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(15,23,42,.09))}',
+      '.cot-pop-title{font-weight:600;font-size:13.5px}',
+      '.cot-badge{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;font-size:11px;background:var(--dsw-alias-card-fill,rgba(128,128,128,.12));color:var(--dsw-alias-label-secondary,#57606a)}',
+      '.cot-spacer{flex:1 1 auto}',
+      '.cot-icon-btn{display:inline-flex;align-items:center;justify-content:center;height:24px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary,#57606a);cursor:pointer;font:inherit;font-size:12px}',
+      '.cot-icon-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12));color:var(--dsw-alias-label-primary,#1f2328)}',
+      '.cot-kpi-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:12px 13px}',
+      '.cot-kpi{border-radius:10px;padding:9px 8px;text-align:center;background:var(--dsw-alias-card-fill,rgba(128,128,128,.07));border:1px solid var(--dsw-alias-border-l1,rgba(15,23,42,.08))}',
+      '.cot-kpi-val{font-size:20px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}',
+      '.cot-kpi-val[data-accent="1"]{color:var(--dsw-alias-brand-primary,#7c3aed)}',
+      '.cot-kpi-lbl{font-size:11px;color:var(--dsw-alias-label-secondary,#57606a);margin-top:3px}',
+      '.cot-kpi-sub{font-size:10px;color:var(--dsw-alias-label-tertiary,#6e7781);margin-top:2px}',
+      '.cot-pop-ft{padding:0 13px 12px;display:flex;flex-direction:column;gap:6px}',
+      '.cot-primary-btn{width:100%;height:34px;border:0;border-radius:9px;cursor:pointer;font:inherit;font-size:13px;font-weight:600;background:var(--dsw-alias-brand-primary,#7c3aed);color:#fff;transition:filter 120ms ease,transform 100ms ease}',
+      '.cot-primary-btn:hover{filter:brightness(1.06)}',
+      '.cot-primary-btn:active{transform:scale(.985)}',
+
+      /* ---- Stage 2: Full Dashboard Modal ---- */
+      '#' + MODAL_ID + '{',
+      '  position:fixed;inset:0;z-index:2147483220;',
+      '  display:flex;align-items:center;justify-content:center;padding:20px;',
+      '  background:rgba(15,20,30,.38);backdrop-filter:blur(4px);',
+      '  pointer-events:auto;-webkit-app-region:no-drag;',
+      '  animation:cot-fade-in 140ms ease both;',
+      '}',
+      '@keyframes cot-fade-in{from{opacity:0}to{opacity:1}}',
+      '.cot-modal{',
+      '  width:min(860px,calc(100vw - 32px));height:min(760px,calc(100vh - 48px));',
+      '  display:flex;flex-direction:column;border-radius:16px;overflow:hidden;',
+      '  background:var(--dsw-alias-bg-elevated,var(--dsw-alias-bg-l1,#fff));',
+      '  color:var(--dsw-alias-label-primary,#1f2328);',
+      '  border:1px solid var(--dsw-alias-border-l2,rgba(15,23,42,.15));',
+      '  box-shadow:0 24px 64px rgba(10,16,28,.28);',
+      '  font:inherit;font-size:13px;line-height:1.5;',
+      '  animation:cot-pop-in 170ms cubic-bezier(.22,1,.36,1) both;',
+      '}',
+      '.cot-modal-hd{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(15,23,42,.10))}',
+      '.cot-modal-title{font-size:16px;font-weight:700}',
+      '.cot-path-pill{max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1,rgba(15,23,42,.10));background:var(--dsw-alias-card-fill,rgba(128,128,128,.08));color:var(--dsw-alias-label-tertiary,#6e7781);cursor:pointer;font-family:var(--ds-font-family-code,ui-monospace,Consolas,monospace)}',
+      '.cot-path-pill:hover{color:var(--dsw-alias-label-primary,#1f2328)}',
+      '.cot-modal-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:12px 18px 8px}',
+      '.cot-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 18px 10px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(15,23,42,.08))}',
+      '.cot-tabs{display:inline-flex;gap:4px;padding:3px;border-radius:9px;background:var(--dsw-alias-card-fill,rgba(128,128,128,.08))}',
+      '.cot-tab{border:0;background:transparent;color:var(--dsw-alias-label-secondary,#57606a);padding:4px 10px;border-radius:7px;cursor:pointer;font:inherit;font-size:12px;font-weight:500}',
+      '.cot-tab[data-active="1"]{background:var(--dsw-alias-bg-elevated,#fff);color:var(--dsw-alias-label-primary,#1f2328);box-shadow:0 1px 3px rgba(0,0,0,.10)}',
+      '.cot-search{flex:1 1 200px;height:30px;padding:0 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2,rgba(15,23,42,.15));background:var(--dsw-alias-bg-layer-1,transparent);color:var(--dsw-alias-label-primary,#1f2328);font:inherit;font-size:12.5px;outline:none}',
+      '.cot-search:focus{border-color:var(--dsw-alias-brand-primary,#7c3aed)}',
+      '.cot-list{flex:1 1 auto;overflow:auto;padding:12px 18px 18px;display:flex;flex-direction:column;gap:12px}',
+      '.cot-empty{padding:32px 12px;text-align:center;color:var(--dsw-alias-label-tertiary,#6e7781);font-size:13px}',
+
+      /* ---- Rule Card inside Dashboard ---- */
+      '.cot-rule{border-radius:12px;padding:13px 15px;background:var(--dsw-alias-card-fill,rgba(128,128,128,.06));border:1px solid var(--dsw-alias-border-l1,rgba(15,23,42,.09));display:flex;flex-direction:column;gap:9px;transition:opacity 140ms ease,border-color 140ms ease}',
+      '.cot-rule[data-muted="1"]{opacity:.62;border-style:dashed}',
+      '.cot-rule-top{display:flex;align-items:center;flex-wrap:wrap;gap:6px}',
+      '.cot-rule-id{font-weight:700;font-size:13.5px;font-family:var(--ds-font-family-code,ui-monospace,Consolas,monospace)}',
+      '.cot-tag{display:inline-flex;align-items:center;height:19px;padding:0 7px;border-radius:5px;font-size:11px;background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.12));color:var(--dsw-alias-label-secondary,#57606a)}',
+      '.cot-tag[data-tone="muted"]{background:rgba(217,119,6,.16);color:#b45309}',
+      '.cot-rule-desc{font-size:13px;color:var(--dsw-alias-label-primary,#1f2328);font-weight:500}',
+      '.cot-meta-row{display:flex;flex-wrap:wrap;gap:12px;font-size:11.5px;color:var(--dsw-alias-label-secondary,#57606a);padding:6px 10px;border-radius:8px;background:var(--dsw-alias-bg-layer-1,rgba(0,0,0,.025))}',
+      '.cot-meta-item{display:inline-flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums}',
+      '.cot-meta-k{color:var(--dsw-alias-label-tertiary,#6e7781)}',
+      '.cot-meta-v{font-weight:600;color:var(--dsw-alias-label-primary,#1f2328)}',
+      '.cot-sec-label{font-size:11px;font-weight:600;color:var(--dsw-alias-label-tertiary,#6e7781);margin-bottom:4px}',
+      '.cot-triggers{display:flex;flex-wrap:wrap;gap:5px}',
+      '.cot-pill{display:inline-flex;align-items:center;padding:2px 7px;border-radius:6px;font-size:11px;font-family:var(--ds-font-family-code,ui-monospace,Consolas,monospace);max-width:100%;word-break:break-all}',
+      '.cot-pill[data-kind="keyword"]{background:rgba(124,92,255,.12);color:var(--dsw-alias-label-primary,#1f2328);border:1px solid rgba(124,92,255,.24)}',
+      '.cot-pill[data-kind="regex"]{background:rgba(180,115,40,.14);color:var(--dsw-alias-label-primary,#1f2328);border:1px solid rgba(180,115,40,.28)}',
+      '.cot-pill[data-kind="not"]{background:rgba(220,68,68,.12);color:var(--dsw-alias-label-primary,#1f2328);border:1px solid rgba(220,68,68,.24);text-decoration:line-through}',
+      '.cot-payload{margin:0;padding:8px 10px;border-radius:8px;white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.55;background:var(--dsw-alias-bg-layer-1,rgba(0,0,0,.03));border:1px solid var(--dsw-alias-border-l1,rgba(15,23,42,.08));color:var(--dsw-alias-label-primary,#1f2328);max-height:160px;overflow:auto}',
+      '.cot-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding-top:4px;border-top:1px dashed var(--dsw-alias-border-l1,rgba(15,23,42,.10))}',
+      '.cot-act-btn{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border-radius:7px;cursor:pointer;font:inherit;font-size:12px;font-weight:500;border:1px solid var(--dsw-alias-border-l2,rgba(15,23,42,.15));background:var(--dsw-alias-bg-elevated,transparent);color:var(--dsw-alias-label-primary,#1f2328);transition:background 120ms ease,border-color 120ms ease}',
+      '.cot-act-btn:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12))}',
+      '.cot-act-btn[data-tone="muted"]{border-color:rgba(217,119,6,.42);color:#b45309;background:rgba(217,119,6,.10)}',
+      '.cot-act-btn[data-tone="ok"]{border-color:rgba(22,163,74,.45);color:#15803d;background:rgba(22,163,74,.10)}',
+      '.cot-err{font-size:12px;color:#cf222e;padding:6px 10px;border-radius:8px;background:rgba(207,34,46,.08)}',
+    ].join('\n')
+
+    function ensureStyle() {
+      if (document.getElementById(STYLE_ID)) return
+      const s = document.createElement('style')
+      s.id = STYLE_ID
+      s.textContent = CSS
+      document.head.appendChild(s)
+    }
+
+    function findMenubar() {
+      const candidates = []
+      const direct = document.querySelector('[data-windows-menu]')
+      if (direct) candidates.push(direct)
+      if (candidates.length === 0) {
+        try {
+          for (const el of document.body.querySelectorAll('body > *')) {
+            if (el.shadowRoot) candidates.push(el)
+          }
+        } catch {}
+      }
+      for (const host of candidates) {
+        const root = host.shadowRoot
+        if (!root) continue
+        const bar = root.querySelector('[role="menubar"]')
+        if (bar && bar.querySelector('button')) return bar
+      }
+      return null
+    }
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag)
+      if (className) node.className = className
+      if (text !== undefined) node.textContent = text
+      return node
+    }
+
+    function formatTime(iso) {
+      if (!iso) return '—'
+      try {
+        const d = new Date(iso)
+        if (Number.isNaN(d.getTime())) return '—'
+        const p = (n) => String(n).padStart(2, '0')
+        return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes())
+      } catch {
+        return '—'
+      }
+    }
+
+    async function copyText(text) {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text)
+          return true
+        }
+      } catch {}
+      try {
+        const ta = document.createElement('textarea')
+        ta.value = text
+        ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px'
+        document.body.appendChild(ta)
+        ta.select()
+        document.execCommand('copy')
+        ta.remove()
+        return true
+      } catch {
+        return false
+      }
+    }
+
+    function buildEditPrompt(rule, rulesPath) {
+      const triggersStr = (rule.triggers || [])
+        .map((t) => (t.kind === 'not' ? '[排除]' : t.kind === 'regex' ? '[正则]' : '') + t.text)
+        .join('、')
+      return [
+        '请使用 `mps_rule_manage` 工具修改思维链提醒规则 `' + rule.id + '`（禁止直接编辑 rules.yaml）：',
+        '- 规则 ID：' + rule.id,
+        '- 当前说明：' + (rule.description || '（无）'),
+        '- 当前触发词：' + (triggersStr || '（无）'),
+        '- 当前优先级 / 冷却：P' + rule.priority + ' / 冷却 ' + rule.cooldownTurns + (rule.oncePerSession ? ' / 单会话仅1次' : ''),
+        '- 修改要求：（请在这里补充你想怎么调整触发词、触发句、冷却或优先级）',
+        '先用 `mps_rule_manage({ action: "get", rule_id: "' + rule.id + '" })` 查看当前定义，再调用 `action: "update"` 局部更新（可带 `test_cot` 现场验货），改完即刻热生效。',
+      ].join('\n')
+    }
+
+    async function apiRequest(path, method, body) {
+      const opts = {
+        method: method || 'GET',
+        headers: { 'x-cot-injector': '1' },
+      }
+      if (body !== undefined) {
+        opts.headers['content-type'] = 'application/json'
+        opts.body = JSON.stringify(body)
+      }
+      const res = await fetch(API_BASE + path, opts)
+      const data = await res.json().catch(() => null)
+      if (!data) throw new Error('HTTP ' + res.status)
+      return data
+    }
+
+    let lastData = null
+    let summaryEl = null
+    let summaryCleanup = null
+    let modalEl = null
+    let modalCleanup = null
+
+    function closeSummary() {
+      if (summaryCleanup) { summaryCleanup(); summaryCleanup = null }
+      if (summaryEl) { summaryEl.remove(); summaryEl = null }
+    }
+
+    function closeModal() {
+      if (modalCleanup) { modalCleanup(); modalCleanup = null }
+      if (modalEl) { modalEl.remove(); modalEl = null }
+    }
+
+    function makeKpiTile(label, value, sub, accent) {
+      const tile = el('div', 'cot-kpi')
+      const val = el('div', 'cot-kpi-val', String(value))
+      if (accent) val.setAttribute('data-accent', '1')
+      tile.appendChild(val)
+      tile.appendChild(el('div', 'cot-kpi-lbl', label))
+      if (sub) tile.appendChild(el('div', 'cot-kpi-sub', sub))
+      return tile
+    }
+
+    /* ---------------- Stage 1: Compact Summary Card ---------------- */
+    async function openSummary(anchorBtn) {
+      ensureStyle()
+      closeSummary()
+
+      const r = anchorBtn.getBoundingClientRect()
+      if (r.width > 0) {
+        const left = Math.max(8, Math.min(Math.round(r.left), Math.max(8, window.innerWidth - 320)))
+        const top = Math.max(36, Math.round(r.bottom + 6))
+        document.documentElement.style.setProperty('--cot-card-left', left + 'px')
+        document.documentElement.style.setProperty('--cot-card-top', top + 'px')
+      }
+
+      const card = el('div')
+      card.id = SUMMARY_ID
+
+      const hd = el('div', 'cot-pop-hd')
+      hd.appendChild(el('span', 'cot-pop-title', '思维链提醒'))
+      const modeBadge = el('span', 'cot-badge', '每步提醒')
+      hd.appendChild(modeBadge)
+      hd.appendChild(el('div', 'cot-spacer'))
+      const refreshBtn = el('button', 'cot-icon-btn', '↻')
+      refreshBtn.type = 'button'
+      refreshBtn.title = '重新读取统计与规则'
+      hd.appendChild(refreshBtn)
+      card.appendChild(hd)
+
+      const kpiGrid = el('div', 'cot-kpi-grid')
+      kpiGrid.appendChild(makeKpiTile('规则数', '…'))
+      kpiGrid.appendChild(makeKpiTile('总触发', '…'))
+      kpiGrid.appendChild(makeKpiTile('今日触发', '…'))
+      card.appendChild(kpiGrid)
+
+      const errBox = el('div')
+      errBox.style.padding = '0 13px'
+      card.appendChild(errBox)
+
+      const ft = el('div', 'cot-pop-ft')
+      const openPanelBtn = el('button', 'cot-primary-btn', '打开提醒总面板 →')
+      openPanelBtn.type = 'button'
+      openPanelBtn.addEventListener('click', () => {
+        closeSummary()
+        openModal(lastData)
+      })
+      ft.appendChild(openPanelBtn)
+      card.appendChild(ft)
+
+      document.body.appendChild(card)
+      summaryEl = card
+
+      const paint = (data) => {
+        lastData = data
+        const s = data.summary || {
+          ruleCount: (data.rules || []).length,
+          activeRuleCount: (data.rules || []).length,
+          mutedRuleCount: 0,
+          totalTriggers: 0,
+          todayTriggers: 0,
+        }
+        modeBadge.textContent = data.triggerBoundary === 'step' ? '每步提醒' : '每轮提醒'
+        kpiGrid.textContent = ''
+        const sub = s.mutedRuleCount > 0 ? '启用 ' + s.activeRuleCount + ' · 静默 ' + s.mutedRuleCount : '全部启用'
+        kpiGrid.appendChild(makeKpiTile('规则总数', s.ruleCount, sub, false))
+        kpiGrid.appendChild(makeKpiTile('触发总次数', s.totalTriggers, '历史累计', false))
+        kpiGrid.appendChild(makeKpiTile('今日触发', s.todayTriggers, '今天命中', s.todayTriggers > 0))
+        errBox.textContent = ''
+        if (data.error) errBox.appendChild(el('div', 'cot-err', data.error))
+      }
+
+      const load = async (reload) => {
+        try {
+          const data = await apiRequest(reload ? '/reload' : '/rules', reload ? 'POST' : 'GET')
+          if (summaryEl !== card) return
+          paint(data)
+        } catch (err) {
+          if (summaryEl !== card) return
+          errBox.textContent = ''
+          errBox.appendChild(el('div', 'cot-err', '读取失败：' + (err && err.message ? err.message : String(err))))
+        }
+      }
+
+      refreshBtn.addEventListener('click', () => load(true))
+
+      const onDown = (e) => {
+        const path = typeof e.composedPath === 'function' ? e.composedPath() : []
+        if (path.includes(card) || path.includes(anchorBtn)) return
+        closeSummary()
+      }
+      const onKey = (e) => { if (e.key === 'Escape') closeSummary() }
+      document.addEventListener('mousedown', onDown, true)
+      document.addEventListener('keydown', onKey, true)
+      summaryCleanup = () => {
+        document.removeEventListener('mousedown', onDown, true)
+        document.removeEventListener('keydown', onKey, true)
+      }
+
+      if (lastData) paint(lastData)
+      await load(false)
+    }
+
+    /* ---------------- Stage 2: Full Dashboard Modal ---------------- */
+    async function openModal(initialData) {
+      ensureStyle()
+      closeModal()
+
+      const backdrop = el('div')
+      backdrop.id = MODAL_ID
+      const modal = el('div', 'cot-modal')
+      backdrop.appendChild(modal)
+
+      const hd = el('div', 'cot-modal-hd')
+      hd.appendChild(el('span', 'cot-modal-title', '思维链提醒总面板'))
+      const modeBadge = el('span', 'cot-badge', '每步提醒')
+      hd.appendChild(modeBadge)
+      const pathPill = el('button', 'cot-path-pill', '')
+      pathPill.type = 'button'
+      pathPill.title = '点击复制 rules.yaml 路径'
+      hd.appendChild(pathPill)
+      hd.appendChild(el('div', 'cot-spacer'))
+
+      const reloadBtn = el('button', 'cot-icon-btn', '↻ 刷新重载')
+      reloadBtn.type = 'button'
+      hd.appendChild(reloadBtn)
+
+      const closeBtn = el('button', 'cot-icon-btn', '✕')
+      closeBtn.type = 'button'
+      closeBtn.addEventListener('click', closeModal)
+      hd.appendChild(closeBtn)
+      modal.appendChild(hd)
+
+      const kpiStrip = el('div', 'cot-modal-kpis')
+      modal.appendChild(kpiStrip)
+
+      const toolbar = el('div', 'cot-toolbar')
+      const tabs = el('div', 'cot-tabs')
+      const tabAll = el('button', 'cot-tab', '全部')
+      const tabActive = el('button', 'cot-tab', '启用中')
+      const tabMuted = el('button', 'cot-tab', '已静默')
+      tabAll.type = tabActive.type = tabMuted.type = 'button'
+      tabs.appendChild(tabAll)
+      tabs.appendChild(tabActive)
+      tabs.appendChild(tabMuted)
+      toolbar.appendChild(tabs)
+
+      const searchInput = document.createElement('input')
+      searchInput.className = 'cot-search'
+      searchInput.type = 'search'
+      searchInput.placeholder = '搜索规则 ID / 人话说明 / 触发词 / 触发句…'
+      toolbar.appendChild(searchInput)
+      modal.appendChild(toolbar)
+
+      const listEl = el('div', 'cot-list')
+      listEl.appendChild(el('div', 'cot-empty', '正在加载规则…'))
+      modal.appendChild(listEl)
+
+      document.body.appendChild(backdrop)
+      modalEl = backdrop
+
+      let filterMode = 'all'
+      let query = ''
+      let currentData = initialData || null
+
+      pathPill.addEventListener('click', async () => {
+        if (!currentData || !currentData.rulesPath) return
+        const ok = await copyText(currentData.rulesPath)
+        if (ok) {
+          const orig = pathPill.textContent
+          pathPill.textContent = '已复制路径 ✓'
+          setTimeout(() => { pathPill.textContent = orig }, 1400)
+        }
+      })
+
+      const syncTabState = () => {
+        tabAll.setAttribute('data-active', filterMode === 'all' ? '1' : '0')
+        tabActive.setAttribute('data-active', filterMode === 'active' ? '1' : '0')
+        tabMuted.setAttribute('data-active', filterMode === 'muted' ? '1' : '0')
+      }
+
+      const renderAll = () => {
+        if (!currentData) return
+        const rules = Array.isArray(currentData.rules) ? currentData.rules : []
+        const s = currentData.summary || {
+          ruleCount: rules.length,
+          activeRuleCount: rules.filter((r) => r.enabled && !r.muted).length,
+          mutedRuleCount: rules.filter((r) => r.muted).length,
+          totalTriggers: 0,
+          todayTriggers: 0,
+        }
+
+        modeBadge.textContent = currentData.triggerBoundary === 'step' ? '每步提醒' : '每轮提醒'
+        pathPill.textContent = currentData.rulesPath || 'rules.yaml'
+        pathPill.title = '点击复制路径：' + (currentData.rulesPath || '')
+
+        kpiStrip.textContent = ''
+        kpiStrip.appendChild(makeKpiTile('规则总数', s.ruleCount, '全部配置', false))
+        kpiStrip.appendChild(makeKpiTile('启用中', s.activeRuleCount, '静默 ' + s.mutedRuleCount + ' 条', false))
+        kpiStrip.appendChild(makeKpiTile('触发总次数', s.totalTriggers, '全历史累计', false))
+        kpiStrip.appendChild(makeKpiTile('今日触发', s.todayTriggers, '今日累计', s.todayTriggers > 0))
+
+        tabAll.textContent = '全部 (' + rules.length + ')'
+        tabActive.textContent = '启用中 (' + s.activeRuleCount + ')'
+        tabMuted.textContent = '已静默 (' + s.mutedRuleCount + ')'
+        syncTabState()
+
+        const q = query.trim().toLowerCase()
+        const visible = rules.filter((r) => {
+          if (filterMode === 'active' && (r.muted || !r.enabled)) return false
+          if (filterMode === 'muted' && !r.muted) return false
+          if (!q) return true
+          const hay = [
+            r.id,
+            r.description || '',
+            r.content || '',
+            ...(r.triggers || []).map((t) => t.text),
+          ].join(' ').toLowerCase()
+          return hay.includes(q)
+        })
+
+        listEl.textContent = ''
+        if (currentData.error) {
+          listEl.appendChild(el('div', 'cot-err', '配置重载警告：' + currentData.error))
+        }
+        if (visible.length === 0) {
+          listEl.appendChild(el('div', 'cot-empty', q ? '没有匹配该搜索条件的规则' : '该分类下暂无规则'))
+          return
+        }
+
+        for (const rule of visible) {
+          const box = el('div', 'cot-rule')
+          if (rule.muted || !rule.enabled) box.setAttribute('data-muted', '1')
+
+          // 1. Header tags
+          const top = el('div', 'cot-rule-top')
+          top.appendChild(el('span', 'cot-rule-id', rule.id))
+          top.appendChild(el('span', 'cot-tag', 'P' + rule.priority))
+          top.appendChild(el('span', 'cot-tag', SCOPE_LABELS[rule.scope] || rule.scope))
+          if (rule.oncePerSession) top.appendChild(el('span', 'cot-tag', '单会话仅1次'))
+          if (rule.cooldownTurns > 0) top.appendChild(el('span', 'cot-tag', '冷却 ' + rule.cooldownTurns))
+          if (rule.muted) {
+            const mt = el('span', 'cot-tag', '🔇 已静默')
+            mt.setAttribute('data-tone', 'muted')
+            top.appendChild(mt)
+          } else if (!rule.enabled) {
+            top.appendChild(el('span', 'cot-tag', 'YAML 已禁用'))
+          }
+          box.appendChild(top)
+
+          // 2. Human-readable note / description
+          box.appendChild(el('div', 'cot-rule-desc', rule.description || '（未填写人话说明备注）'))
+
+          // 3. Timestamps + trigger stats
+          const metaRow = el('div', 'cot-meta-row')
+          const addMeta = (k, v) => {
+            const item = el('span', 'cot-meta-item')
+            item.appendChild(el('span', 'cot-meta-k', k))
+            item.appendChild(el('span', 'cot-meta-v', v))
+            metaRow.appendChild(item)
+          }
+          addMeta('加入时间', formatTime(rule.createdAt))
+          addMeta('最近修改', formatTime(rule.updatedAt))
+          addMeta('触发总次数', String(rule.totalTriggers || 0) + ' 次')
+          addMeta('近七天触发', String(rule.last7DaysTriggers || 0) + ' 次')
+          box.appendChild(metaRow)
+
+          // 4. Triggers
+          const trigWrap = el('div')
+          trigWrap.appendChild(el('div', 'cot-sec-label', '触发词'))
+          const pills = el('div', 'cot-triggers')
+          const triggers = Array.isArray(rule.triggers) ? rule.triggers : []
+          if (triggers.length === 0) {
+            pills.appendChild(el('span', 'cot-tag', '无'))
+          } else {
+            for (const t of triggers) {
+              const prefix = t.kind === 'not' ? '排除: ' : t.kind === 'regex' ? '正则 ' : ''
+              const pill = el('span', 'cot-pill', prefix + t.text)
+              pill.setAttribute('data-kind', t.kind || 'keyword')
+              pills.appendChild(pill)
+            }
+          }
+          trigWrap.appendChild(pills)
+          box.appendChild(trigWrap)
+
+          // 5. Payload
+          const payWrap = el('div')
+          const srcHint = rule.sourceType === 'file' && rule.sourcePath ? '（' + rule.sourcePath + '）' : ''
+          payWrap.appendChild(el('div', 'cot-sec-label', '触发句' + srcHint))
+          if (rule.sourceError) {
+            payWrap.appendChild(el('div', 'cot-err', '读取失败：' + rule.sourceError))
+          } else {
+            payWrap.appendChild(el('div', 'cot-payload', rule.content || '（空）'))
+          }
+          box.appendChild(payWrap)
+
+          // 6. Action buttons (Copy Edit Prompt + Mute/Unmute)
+          const actions = el('div', 'cot-actions')
+
+          const copyBtn = el('button', 'cot-act-btn', '📋 复制规则ID与修改提示词')
+          copyBtn.type = 'button'
+          copyBtn.addEventListener('click', async () => {
+            const ok = await copyText(buildEditPrompt(rule, currentData.rulesPath))
+            if (ok) {
+              copyBtn.textContent = '已复制修改提示词 ✓'
+              copyBtn.setAttribute('data-tone', 'ok')
+              setTimeout(() => {
+                copyBtn.textContent = '📋 复制规则ID与修改提示词'
+                copyBtn.removeAttribute('data-tone')
+              }, 1800)
+            }
+          })
+          actions.appendChild(copyBtn)
+
+          const muteBtn = el('button', 'cot-act-btn', rule.muted ? '🔊 取消静默' : '🔇 静默规则')
+          muteBtn.type = 'button'
+          if (rule.muted) muteBtn.setAttribute('data-tone', 'muted')
+          muteBtn.addEventListener('click', async () => {
+            muteBtn.disabled = true
+            try {
+              const nextMuted = !rule.muted
+              const updated = await apiRequest('/mute', 'POST', { ruleId: rule.id, muted: nextMuted })
+              currentData = updated
+              lastData = updated
+              renderAll()
+            } catch (err) {
+              muteBtn.disabled = false
+              muteBtn.textContent = '操作失败'
+            }
+          })
+          actions.appendChild(muteBtn)
+
+          box.appendChild(actions)
+          listEl.appendChild(box)
+        }
+      }
+
+      tabAll.addEventListener('click', () => { filterMode = 'all'; renderAll() })
+      tabActive.addEventListener('click', () => { filterMode = 'active'; renderAll() })
+      tabMuted.addEventListener('click', () => { filterMode = 'muted'; renderAll() })
+      searchInput.addEventListener('input', () => { query = searchInput.value; renderAll() })
+
+      const load = async (reload) => {
+        try {
+          const data = await apiRequest(reload ? '/reload' : '/rules', reload ? 'POST' : 'GET')
+          if (modalEl !== backdrop) return
+          currentData = data
+          lastData = data
+          renderAll()
+        } catch (err) {
+          if (modalEl !== backdrop) return
+          listEl.textContent = ''
+          listEl.appendChild(el('div', 'cot-err', '读取失败：' + (err && err.message ? err.message : String(err))))
+        }
+      }
+
+      reloadBtn.addEventListener('click', () => {
+        reloadBtn.textContent = '刷新中…'
+        load(true).finally(() => { reloadBtn.textContent = '↻ 刷新重载' })
+      })
+
+      backdrop.addEventListener('mousedown', (e) => {
+        if (e.target === backdrop) closeModal()
+      })
+      const onKey = (e) => { if (e.key === 'Escape') closeModal() }
+      document.addEventListener('keydown', onKey, true)
+      modalCleanup = () => {
+        document.removeEventListener('keydown', onKey, true)
+      }
+
+      if (currentData) renderAll()
+      await load(false)
+    }
+
+    function mountButton() {
+      try {
+        const bar = findMenubar()
+        if (!bar) return
+        const memoBtn = bar.querySelector('#' + MEMO_BTN_ID)
+        let btn = bar.querySelector('#' + BTN_ID)
+        if (!btn) {
+          btn = document.createElement('button')
+          btn.id = BTN_ID
+          btn.setAttribute('role', 'menuitem')
+          btn.tabIndex = -1
+          btn.textContent = '提醒'
+          btn.title = '思维链提醒看板与规则管理'
+          btn.addEventListener('click', (e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            if (summaryEl) closeSummary()
+            else openSummary(btn)
+          })
+          if (memoBtn) bar.insertBefore(btn, memoBtn)
+          else bar.appendChild(btn)
+        } else if (memoBtn && btn.nextElementSibling !== memoBtn) {
+          bar.insertBefore(btn, memoBtn)
+        }
+      } catch {}
+    }
+
+
+        if (globalThis.__dshCotRemindDispose) {
+          try { globalThis.__dshCotRemindDispose() } catch {}
+        }
+        ensureStyle()
+        mountButton()
+        let observer = null
+        try {
+          observer = new MutationObserver(mountButton)
+          observer.observe(document.body, { childList: true, subtree: true })
+        } catch {}
+        const timer = setInterval(mountButton, 1500)
+
+        const dispose = () => {
+          clearInterval(timer)
+          try { observer && observer.disconnect() } catch {}
+          closeSummary()
+          closeModal()
+          try {
+            const bar = findMenubar()
+            const btn = bar && bar.querySelector('#' + BTN_ID)
+            if (btn) btn.remove()
+          } catch {}
+        }
+        globalThis.__dshCotRemindDispose = dispose
+        if (ctx && typeof ctx.effect === 'function') {
+          ctx.effect(() => dispose)
+        }
+        } catch (error) {
+          /* 提醒看板失败不能影响 dsh-zhou 其余功能 */
+        }
+      })()
     }
     return module.exports
   },

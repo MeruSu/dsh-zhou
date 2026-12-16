@@ -1,0 +1,258 @@
+# dsh-cot-injector 本机正式规则集（MERU / DELL）
+# 改完保存即自动热重载，顶栏「提醒」按钮可随时查看全部触发词与触发句
+
+version: 1
+max_inject_chars: 2800
+max_scan_chars: 64000
+join_separator: "\n\n---\n\n"
+wrap_tag: "dsh-cot-context"
+
+rules:
+  # 1. 本机代理端口与直连策略
+  - id: local-proxy-65532
+    description: "涉及代理配置、端口猜测或网络连不通时，提醒本机代理锁死 65532 及直连回退（如 Cloudflare）"
+    enabled: true
+    scope: cot_only
+    priority: 100
+    cooldown_turns: 4
+    once_per_session: false
+    condition:
+      type: any
+      conditions:
+        - type: keywords
+          values:
+            - "proxy"
+            - "代理"
+            - "HTTP_PROXY"
+            - "HTTPS_PROXY"
+            - "7890"
+            - "7897"
+            - "10808"
+            - "10809"
+            - "65532"
+            - "cloudflare"
+            - "wrangler"
+          caseSensitive: false
+        - type: regex
+          pattern: "\\b(ECONNREFUSED|ETIMEDOUT|ECONNRESET|ERR_PROXY|socket hang up)\\b"
+          flags: "i"
+    source:
+      type: inline
+      content: |
+        [本机网络 / 代理提醒]
+        - 本机代理端口固定锁死在 **65532**（`http://127.0.0.1:65532`），不要去猜 7890 / 7897 / 10809。
+        - 如果走代理连不通、超时或报证书/握手错误，**直接试试直连**（清空 `HTTP_PROXY`/`HTTPS_PROXY`）；例如 Cloudflare / wrangler 等服务走直连效果其实很好。
+
+  # 2. 命令行下载极慢 -> 优先走 ego 浏览器下载通道
+  - id: ego-browser-download
+    description: "准备在命令行下载文件或遇到下载卡慢时，优先引导使用 ego 浏览器下载通道"
+    enabled: true
+    scope: cot_only
+    priority: 95
+    cooldown_turns: 4
+    once_per_session: false
+    condition:
+      type: all
+      conditions:
+        - type: any
+          conditions:
+            - type: keywords
+              values:
+                - "Invoke-WebRequest"
+                - "Start-BitsTransfer"
+                - "wget"
+                - "gh release download"
+                - "下载文件"
+                - "下载太慢"
+                - "下载超时"
+              caseSensitive: false
+            - type: regex
+              pattern: "\\bcurl\\b[^\\n]{0,120}(-[oOL]|--output|download|releases/)"
+              flags: "i"
+        - type: not
+          condition:
+            type: keywords
+            values: ["ego_open", "ego浏览器", "D:/下载", "D:\\下载"]
+            caseSensitive: false
+    source:
+      type: inline
+      content: |
+        [下载通道提醒]
+        - 本机命令行下载（curl / wget / Invoke-WebRequest 等）非常非常慢。
+        - 如需下载安装包、release 或大文件，**优先走 ego 浏览器的下载通道**，ego 浏览器的默认下载路径在 **`D:/下载`**，下完直接去那里取文件即可。
+
+  # 3. 严禁开着 DSH 跑 pnpm / 裸跑 pnpm install（meru-machine 4.1–4.3）
+  - id: dsh-no-pnpm-while-running
+    description: "准备在 DSH 桌面 profile 装包或改插件依赖时，提醒退出 DSH 防掏空及三处核对"
+    enabled: true
+    scope: cot_only
+    priority: 100
+    cooldown_turns: 3
+    once_per_session: false
+    keywords:
+      - "pnpm add"
+      - "pnpm install"
+      - "dsh plugin add"
+      - "ERR_PNPM_EPERM"
+      - "profiles\\desktop"
+      - "profiles/desktop"
+    case_sensitive: false
+    source:
+      type: inline
+      content: |
+        [DSH 装包红线（meru-machine 4.1–4.3）]
+        1. **严禁开着 DSH NEXT 跑 pnpm**（Windows 句柄占着会触发 `ERR_PNPM_EPERM`，直接把旧包目录掏空导致下次起不来）——必须先完全退出 DSH 再装。
+        2. **别裸跑 `pnpm install`**，它会按 `package.json` 把手工升级的新版降级掉。
+        3. 装完必须核对三处一致：`node_modules/<包>/package.json` 版本、`profiles/desktop/package.json` 的 `dependencies`、`dsh.profile.bundles`。
+
+  # 4. 严禁手动建软链接 / junction（meru-machine 4.5）
+  - id: dsh-no-manual-symlink
+    description: "想到建 junction / symlink / mklink 时提醒本机红线"
+    enabled: true
+    scope: cot_only
+    priority: 92
+    cooldown_turns: 3
+    once_per_session: false
+    keywords:
+      - "mklink"
+      - "SymbolicLink"
+      - "Junction"
+      - "ln -s"
+      - "软链接"
+      - "符号链接"
+    case_sensitive: false
+    source:
+      type: inline
+      content: |
+        [软链接红线（meru-machine 4.5）]
+        - 本机**禁止手动建链接**（`New-Item -ItemType Junction|SymbolicLink`、`mklink`、`ln -s`、手工改 `node_modules` 目录项都算），所有链接需经用户明确确认或走正常安装流程。
+        - 切勿把插件 link 指到 `C:\Meru\Seek` 等历史旧目录（清理时会全部断掉）。
+
+  # 5. 运行态核心文件禁止热改 + 改前备份（meru-machine 4.4 / 4.6 / 6）
+  - id: dsh-no-hot-edit-runtime-files
+    description: "准备修改 workspace.json、会话账本或 cordis.patch.yml 时提醒先退出并备份"
+    enabled: true
+    scope: cot_only
+    priority: 88
+    cooldown_turns: 4
+    once_per_session: false
+    keywords:
+      - "workspace.json"
+      - "session.v4.jsonl"
+      - "seq gap"
+      - "cordis.patch.yml"
+      - "agent-roster.json"
+    case_sensitive: false
+    source:
+      type: inline
+      content: |
+        [运行态文件红线（meru-machine 4.4 / 6）]
+        - `workspace.json` 与 `session.v4.jsonl.zstd` 在 DSH 运行时禁止直接改（内存整份回写会冲掉改动，或给账本撕出 `seq gap`）。
+        - 改关键配置前先备份到 `C:\Meru\Shared\cangku\backup\<日期>_<说明>\` 并写明回滚方式。
+        - 不要直接修改第三方插件的 `lib/client.js`（宿主重启可能重新落地覆盖）。
+
+  # 6. 发布 npm 包规范（meru-machine 5）
+  - id: dsh-npm-publish-protocol
+    description: "准备发布 npm 包时提醒凭据路径、临时 .npmrc 与 tarball SHA-256 核验"
+    enabled: true
+    scope: cot_only
+    priority: 85
+    cooldown_turns: 5
+    once_per_session: false
+    keywords:
+      - "npm publish"
+      - ".npmrc"
+      - "推npm"
+      - "推 npm"
+      - "发npm"
+    case_sensitive: false
+    source:
+      type: inline
+      content: |
+        [npm 发版规范（meru-machine 5）]
+        - 令牌在 `C:\Meru\Shared\notes\凭据-全部令牌.md`（表三），只写入临时目录 `.npmrc`（配合 `npm_config_userconfig`），用完即删，绝不写进仓库或全局配置。
+        - 发布后 registry 元数据先返回、tarball 后落地（30–60s 内 404 正常），需重下 tarball 比对 SHA-256 一致才算完成。
+
+  # 7. 会话 ID 必须纯 ASCII（meru-machine 2）
+  - id: dsh-session-id-ascii
+    description: "调用 mps_new 或处理 not path-safe 时提醒 sessionId 命名规范"
+    enabled: true
+    scope: cot_only
+    priority: 82
+    cooldown_turns: 4
+    once_per_session: false
+    keywords:
+      - "mps_new"
+      - "not path-safe"
+    case_sensitive: false
+    source:
+      type: inline
+      content: |
+        [会话 ID 规范（meru-machine 2）]
+        - `sessionId` 必须严格匹配 `/^session-[a-zA-Z0-9_-]+$/`，严禁包含中文或非 ASCII 字符（否则 `session_projcache` 会报 `not path-safe` 导致整轮失败）。
+
+  # 8. D 盘为外置 USB 硬盘，禁止放工作区或 node_modules（meru-machine 1）
+  - id: dsh-d-drive-usb-archive
+    description: "想到在 D 盘放代码/工作区/依赖时提醒 D 盘是慢速外置 USB 硬盘"
+    enabled: true
+    scope: cot_only
+    priority: 80
+    cooldown_turns: 5
+    once_per_session: false
+    condition:
+      type: all
+      conditions:
+        - type: keywords
+          values: ["D:\\", "D:/", "D盘"]
+          caseSensitive: false
+        - type: keywords
+          values: ["node_modules", "workspace", "工作区", "clone", "git", "项目", "venv"]
+          caseSensitive: false
+        - type: not
+          condition:
+            type: keywords
+            values: ["D:/下载", "D:\\下载"]
+            caseSensitive: false
+    source:
+      type: inline
+      content: |
+        [D 盘硬件提醒（meru-machine 1）]
+        - `D:\` 是外置 USB 硬盘（顺序写 ~71 MB/s，随机读写极差），**只放归档和浏览器下载（`D:/下载`）**，不要把工作区代码、git 仓库、venv 或 `node_modules` 放到 D 盘。
+
+  # 9. 工具可见性：先预设后职位，职位只能减不能加（meru-machine 2.5）
+  - id: dsh-position-vs-preset
+    description: "排查工具缺失或调整职位表时提醒四层身份与发放铁律"
+    enabled: true
+    scope: cot_only
+    priority: 75
+    cooldown_turns: 5
+    once_per_session: false
+    keywords:
+      - "positions.json"
+      - "mps_tool_root"
+      - "mps_set_preset"
+    case_sensitive: false
+    source:
+      type: inline
+      content: |
+        [工具权限铁律（meru-machine 2.5）]
+        - 发放顺序：**先预设，后职位，职位只能减不能加**（最终可见 = 预设给的 ∩ 职位放行的）。
+        - 职位表里写了名字不等于能用，排查时先调 `mps_tool_list({all:true})` 确认内核注册表里真实存在。
+
+  # 10. 防循环止损提醒
+  - id: anti-loop-guard
+    description: "思维链出现反复重试或卡死迹象时注入止损策略，并冷却 4 步防刷屏"
+    enabled: true
+    scope: cot_only
+    priority: 60
+    cooldown_turns: 4
+    once_per_session: false
+    regex: "(再试一次|还是不行|try again|still failing|keep failing)"
+    regex_flags: "i"
+    source:
+      type: inline
+      content: |
+        [防循环止损提醒]
+        检测到连续重试倾向。请在下一步行动前：
+        1. 先列出已验证失败的假设，禁止原样重复同一命令；
+        2. 优先读取底层错误堆栈或源码定位根因，再做一次性修复。
