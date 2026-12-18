@@ -3370,6 +3370,21 @@ function speechCacheKey(messageId, voice, model) {
     module.exports.taskBoardFilter = taskBoardFilter
     module.exports.TASK_BOARD_WINDOWS = TASK_BOARD_WINDOWS
 
+    /* 任务总表的排序：未完成在前、已关闭在后；两组内部按 updatedAt 倒序。 */
+    const taskBoardOrder = (tasks) => {
+      const list = Array.isArray(tasks) ? tasks.slice() : []
+      if (list.length > 1) {
+        list.sort((a, b) => {
+          const closedA = taskBoardIsClosed(a) ? 1 : 0
+          const closedB = taskBoardIsClosed(b) ? 1 : 0
+          if (closedA !== closedB) return closedA - closedB
+          return (Number(b && b.updatedAt) || 0) - (Number(a && a.updatedAt) || 0)
+        })
+      }
+      return list
+    }
+    module.exports.taskBoardOrder = taskBoardOrder
+
   /* 3.31.1 — follow the Session that just spoke.
      `mps_speak` writes <DSH_HOME>/dsh-meru/focus.json on the Host; this is the
      only reader. It does one thing: switch the left column to that Session. No
@@ -4330,10 +4345,6 @@ function speechCacheKey(messageId, voice, model) {
         const [state, setState] = React.useState({ status: 'loading', data: null, reason: null, error: null })
         const [picked, setPicked] = React.useState(null)
         const [tick, setTick] = React.useState(0)
-        const [tab, setTab] = React.useState('active')
-        const [status, setStatus] = React.useState('all')
-        const [windowKey, setWindowKey] = React.useState('all')
-        const chooseTab = (value) => { setTab(value); setStatus('all') }
         React.useEffect(() => {
           let alive = true
           readTasks().then((next) => { if (alive) setState(next) })
@@ -4348,16 +4359,11 @@ function speechCacheKey(messageId, voice, model) {
 
         const data = state.status === 'ok' ? state.data : null
         const all = data && Array.isArray(data.tasks) ? data.tasks.slice() : []
-        if (all.length > 1) {
-          all.sort((a, b) => (Number(b && b.updatedAt) || 0) - (Number(a && a.updatedAt) || 0))
-        }
+        /* 一张总表：未完成在前、已关闭在后；两组内部按更新时间倒序（新的在前）。 */
+        const ordered = taskBoardOrder(all)
         const now = Date.now()
         const counts = (data && data.counts) || null
-        /* 状态选项跟着页签走：已完成页签里不该出现「待办」，否则选它必然空列表。 */
-        const statusChoices = tab === 'closed'
-          ? [{ key: 'all', label: '全部' }, { key: 'done', label: '已完成' }, { key: 'dropped', label: '已放弃' }]
-          : [{ key: 'all', label: '全部' }, { key: 'open', label: '待办' }, { key: 'in_progress', label: '进行中' }]
-        const tasks = taskBoardFilter(all, { tab, status, window: windowKey, now })
+        const tasks = ordered
 
         let body = null
         if (state.status === 'loading') {
@@ -4367,10 +4373,6 @@ function speechCacheKey(messageId, voice, model) {
             + (state.error ? '：' + state.error : ''))
         } else if (!all.length) {
           body = e('p', { className: 'mt-empty' }, '账本里还没有任务。')
-        } else if (!tasks.length) {
-          body = e('p', { className: 'mt-empty' }, tab === 'closed'
-            ? '这个时间范围里没有已完成的卡。'
-            : '这个时间范围里没有未完成的卡。')
         } else {
           body = e('div', { className: 'mt-grid' }, tasks.map((task) => {
             const status = taskStatus(task && task.status)
@@ -4458,33 +4460,16 @@ function speechCacheKey(messageId, voice, model) {
 
         return e('section', { className: 'mt-page' },
           e('div', { className: 'mt-bar mt-tabs' },
-            e('button', { type: 'button', className: tab === 'active' ? 'mt-tab on' : 'mt-tab', onClick: () => chooseTab('active') }, '进行中'),
-            e('button', { type: 'button', className: tab === 'closed' ? 'mt-tab on' : 'mt-tab', onClick: () => chooseTab('closed') }, '已完成'),
+            e('span', { className: 'mt-title' }, '任务'),
             counts ? e('span', { className: 'mt-counts' },
               e('span', null, '待办 ' + taskNum(counts.open)),
               e('span', null, '进行中 ' + taskNum(counts.in_progress)),
               e('span', null, '已完成 ' + taskNum(counts.done)),
               e('span', null, '已放弃 ' + taskNum(counts.dropped)),
-              e('span', null, '共 ' + taskNum(counts.total))) : null,
+              e('span', null, '共 ' + taskNum(counts.total)),
+              e('span', null, '本页 ' + tasks.length)) : null,
             e('span', { className: 'mt-spacer' }),
             e('button', { type: 'button', onClick: () => setTick(tick + 1) }, '刷新')),
-          e('div', { className: 'mt-bar mt-filters' },
-            statusChoices.map((choice) => e('button', {
-              key: 'status-' + choice.key,
-              type: 'button',
-              className: status === choice.key ? 'mt-chip on' : 'mt-chip',
-              onClick: () => setStatus(choice.key),
-            }, choice.label)),
-            e('span', { className: 'mt-sep', 'aria-hidden': 'true' }),
-            e('span', { className: 'mt-filter-label' }, '时间'),
-            TASK_BOARD_WINDOWS.map((choice) => e('button', {
-              key: 'window-' + choice.key,
-              type: 'button',
-              className: windowKey === choice.key ? 'mt-chip on' : 'mt-chip',
-              onClick: () => setWindowKey(choice.key),
-            }, choice.label)),
-            e('span', { className: 'mt-spacer' }),
-            e('span', { className: 'mt-showing' }, '本页 ' + tasks.length)),
           e('div', { className: 'mt-body' }, body),
           picked ? e('div', { className: 'mt-mask', onClick: () => setPicked(null), 'aria-hidden': 'true' }) : null,
           drawer)

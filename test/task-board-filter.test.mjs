@@ -180,3 +180,24 @@ test('3.14.0: a closed card is judged by its closing time when it has one', () =
   ]
   assert.deepEqual(ids(filter(rows, { tab: 'closed', window: 'today', now: NOW })), ['finished-now'])
 });
+
+test('3.39.8: taskBoardOrder puts active before closed, newest first inside each half', () => {
+  const order = board.taskBoardOrder;
+  assert.equal(typeof order, 'function', 'the bundle must export taskBoardOrder');
+  const rows = order([
+    task('closed-new', 'done', NOW - HOUR),
+    task('active-old', 'open', NOW - 10 * HOUR),
+    task('closed-old', 'dropped', NOW - 20 * HOUR),
+    task('active-new', 'in_progress', NOW - 2 * HOUR),
+    task('active-mid', 'ready', NOW - 5 * HOUR),
+  ]);
+  assert.deepEqual(Array.from(rows, (row) => row.taskId), [
+    'active-new', 'active-mid', 'active-old', 'closed-new', 'closed-old',
+  ]);
+});
+
+test('3.39.8: the task page is one list — the status/time filter bar is gone', () => {
+  const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'client.js'), 'utf8');
+  assert.ok(source.includes('mt-bar mt-filters') === false, '任务页不应再有筛选条');
+  assert.ok(source.includes('taskBoardOrder(all)'), '任务页应按 taskBoardOrder 排序');
+});
