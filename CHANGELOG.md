@@ -1,3 +1,7 @@
+## 3.39.7
+
+- **窄条（dsh-meru 侧栏条）新增两个入口**：关系图（head）与任务和消息表（tail），点击通过宿主 layout.selectPanel 切到对应主面板；dsh-meru 客户端晚加载时每 500ms 等 window.__dshMeruRail 出现，最多 60 秒；关掉/卸载时一并撤掉。新增 3 条测试。
+
 ## 3.39.6
 
 - **修复思维链提醒（`cot-injector`）完全不触发**：0.3 内核不再触发 `agent.session.on('append')`，改为全局 `ctx.on('session/event', ...)` 监听（原逻辑不变），按 `session.id` 缓冲，触发时用 `ctx.get('agents')?.list()` 取回 agent；`rule-stats.json` 与审计日志随之恢复。

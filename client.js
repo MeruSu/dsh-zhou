@@ -5888,6 +5888,56 @@ function speechCacheKey(messageId, voice, model) {
         } catch (error) { diag('inject-failed', { slot: name, msg: String((error && error.message) || error) }) }
       }
 
+      /* dsh-meru 的窄条（rail）扩展口：关系图挂 head，任务和消息表挂 tail。
+         window.__dshMeruRail 由 dsh-meru 客户端在它自己的模块加载时挂上，加载顺序不保证，
+         所以这里没有就每 500ms 看一眼，最多看 60 秒；关掉关系图/卸载时把入口一并撤掉。 */
+      let railDisposers = []
+      let railWaitTimer = null
+      const openMainPanel = (panelId) => {
+        let layout
+        try { layout = ctx && typeof ctx.get === 'function' ? ctx.get('layout') : undefined } catch (error) { layout = undefined }
+        if (!layout || typeof layout.selectPanel !== 'function') return false
+        try { layout.selectPanel(panelId); return true } catch (error) {
+          console.warn('dsh-zhou: selectPanel failed', error)
+          return false
+        }
+      }
+      const dropRailEntries = () => {
+        if (railWaitTimer !== null) {
+          try { window.clearInterval(railWaitTimer) } catch (error) {}
+          railWaitTimer = null
+        }
+        for (const dispose of railDisposers.splice(0)) { try { dispose() } catch (error) {} }
+      }
+      const mountRailEntries = () => {
+        if (railDisposers.length > 0 || railWaitTimer !== null) return
+        const tryRegister = () => {
+          const api = typeof window !== 'undefined' ? window.__dshMeruRail : undefined
+          if (!api || typeof api.register !== 'function') return false
+          const graphDispose = api.register({
+            zone: 'head', id: 'dsh-zhou-graph', label: '关系图', order: 10,
+            icon: e(Icon, null), onClick: () => { openMainPanel('graph') },
+          })
+          const tasksDispose = api.register({
+            zone: 'tail', id: 'dsh-zhou-tasks', label: '任务和消息表', order: 10,
+            icon: e(TasksIcon, null), onClick: () => { openMainPanel('tasks') },
+          })
+          if (typeof graphDispose === 'function') railDisposers.push(graphDispose)
+          if (typeof tasksDispose === 'function') railDisposers.push(tasksDispose)
+          return true
+        }
+        if (tryRegister()) return
+        let tries = 0
+        railWaitTimer = window.setInterval(() => {
+          if (tryRegister() || ++tries >= 120) {
+            if (railWaitTimer !== null) {
+              try { window.clearInterval(railWaitTimer) } catch (error) {}
+              railWaitTimer = null
+            }
+          }
+        }, 500)
+      }
+
       const mountSeats = () => {
         if (seatDisposers.length > 0) return
         install('main', () => slots.register({ name: 'main', key: 'graph' }, Page))
@@ -5932,8 +5982,10 @@ function speechCacheKey(messageId, voice, model) {
         /* Diagnostic dot removed with 3.32.9: the seat was never the problem, and it has
            served its purpose (it rendered where the capsule did not, which is how the
            unresolved component reference was found). */
+        mountRailEntries()
       }
       const dropSeats = () => {
+        dropRailEntries()
         for (const dispose of seatDisposers.splice(0)) { try { dispose() } catch (error) {} }
       }
 
