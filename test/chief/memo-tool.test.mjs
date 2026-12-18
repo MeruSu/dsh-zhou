@@ -255,10 +255,10 @@ test('closing a task marks its line done — the one automatic edit the memo all
   fs.mkdirSync(path.dirname(memoPath(ROOT)), { recursive: true });
   fs.writeFileSync(memoPath(ROOT), memoText);
 
-  const created = await taskTool.execute({ action: 'create', title }, exec(ROOT));
+  const created = await taskTool.execute({ action: 'open', title }, exec(ROOT));
   const taskId = created.task.taskId;
   assert.ok(taskId);
-  const updated = await taskTool.execute({ action: 'update', task_id: taskId, status: 'done' }, exec(ROOT));
+  const updated = await taskTool.execute({ action: 'report', task_id: taskId, status: 'done' }, exec(ROOT));
   assert.equal(updated.task.status, 'done');
 
   const after = fs.readFileSync(memoPath(ROOT), 'utf8');

@@ -1,6 +1,6 @@
 {
   "name": "dsh-zhou",
-  "version": "3.38.0",
+  "version": "3.39.4",
   "description": "用周礼六官体制帮你的DSH自进化。",
   "type": "module",
   "exports": {
@@ -20,7 +20,8 @@
     "./approval-host": "./approval-host.js",
     "./tool-watch": "./tool-watch.js",
     "./position": "./position.js",
-    "./cot-injector": "./cot-injector.js"
+    "./cot-injector": "./cot-injector.js",
+    "./mcp-host": "./mcp-host.js"
   },
   "repository": {
     "type": "git",
@@ -63,7 +64,8 @@
     "approval-host.js",
     "tool-watch.js",
     "position.js",
-    "cot-injector.js"
+    "cot-injector.js",
+    "mcp-host.js"
   ],
   "engines": {
     "node": ">=20",

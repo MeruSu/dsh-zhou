@@ -51,6 +51,7 @@ const HOST_ROWS = [
   'mps-tools', // 3.34.1 起全局，不再逐预设各挂一份
   'position', // 3.32.0 职位
   'cot-injector', // 3.38.0 思维链上下文提醒
+  'mcp-host', // 3.39.0 外部 MCP 桥接
 ];
 
 function blocks() {

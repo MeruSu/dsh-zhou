@@ -295,3 +295,11 @@
 - insert:
     - id: cot-injector
       name: dsh-zhou/cot-injector
+
+# 3.39.0 外部 MCP 桥接（mcp-host）：默认关闭、不占端口、不含令牌。
+# 当 <DSH_HOME>/dsh-zhou/mcp.json 开启 enabled: true 且配置了 localToken / remoteToken 时，
+# 启动纯 node:http 的 Streamable HTTP 端点（默认 127.0.0.1:18970/mcp，同时挂宿主 /mps-mcp），
+# 供本机 Antigravity 及 Cloudflare Tunnel + OAuth Worker（手机端 Gemini / ChatGPT）跨进程调用 mps_*。
+- insert:
+    - id: mcp-host
+      name: dsh-zhou/mcp-host

@@ -68,44 +68,27 @@ const comparable = (task) => JSON.stringify({
   noteTexts: (task.noteTexts ?? []).map((note) => note.text),
 });
 
-test('claim and report(status:"in_progress") produce the same card', async () => {
+test('legacy 2.x aliases and removed actions/params are rejected', async () => {
   const { tool, exec } = makeHost();
-  const open = (title) => tool('mps_task').execute({ action: 'open', title, acceptance: ['一致'] }, exec());
+  const opened = await tool('mps_task').execute({ action: 'open', title: '仅保留五动作', acceptance: ['一致'] }, exec());
+  const reported = await tool('mps_task').execute({ action: 'report', task_id: opened.task.taskId, status: 'in_progress' }, exec());
+  assert.equal(reported.task.status, 'in_progress');
 
-  const a = await open('别名等价 A');
-  const claimed = await tool('mps_task').execute({ action: 'claim', task_id: a.task.taskId }, exec());
-
-  const b = await open('别名等价 B');
-  const reported = await tool('mps_task').execute({ action: 'report', task_id: b.task.taskId, status: 'in_progress' }, exec());
-
-  assert.equal(comparable(reported.task), comparable(claimed.task));
+  for (const oldAction of ['create', 'get', 'claim', 'update', 'set_timeout', 'group', 'context']) {
+    await assert.rejects(() => tool('mps_task').execute({ action: oldAction }, exec()));
+  }
+  await assert.rejects(() => tool('mps_task').execute({ action: 'list', where: true }, exec()));
 });
 
-test('an unknown action names all seven', async () => {
+test('an unknown action names all five', async () => {
   const { tool, exec } = makeHost();
   await assert.rejects(
     () => tool('mps_task').execute({ action: 'frobnicate' }, exec()),
     (error) => {
-      assert.match(String(error.message ?? error), /list|report|open|demand|group|drop|context/u);
+      assert.match(String(error.message ?? error), /list|report|open|demand|drop/u);
       return true;
     },
   );
-});
-
-test('where returns the four blocks and never invents a leader', async () => {
-  const { tool, exec } = makeHost();
-  const atRoot = await tool('mps_task').execute({ action: 'list', where: true }, exec('s-wisteria'));
-  assert.equal(atRoot.where.me.sessionId, 's-wisteria');
-  assert.equal(atRoot.where.leader, null, 'a root has no leader, and none is invented');
-  assert.deepEqual(atRoot.where.descendants.map((row) => row.sessionId).sort(), ['s-orchid', 's-prunus', 's-sub']);
-  assert.deepEqual(atRoot.where.siblings, []);
-
-  const atLeaf = await tool('mps_task').execute({ action: 'list', where: true }, exec('s-sub'));
-  assert.equal(atLeaf.where.leader.sessionId, 's-prunus');
-  assert.deepEqual(atLeaf.where.siblings, [], 'nobody else sits under s-prunus');
-  const atPeer = await tool('mps_task').execute({ action: 'list', where: true }, exec('s-prunus'));
-  assert.deepEqual(atPeer.where.siblings.map((row) => row.sessionId), ['s-orchid'], 'peers share a leader');
-  assert.deepEqual(atLeaf.where.descendants, []);
 });
 
 test('demand hands the decision to someone else and names them', async () => {
@@ -142,33 +125,6 @@ test('demand without evidence is refused', async () => {
       return true;
     },
   );
-});
-
-test('group hangs the cards under the seats that own them', async () => {
-  const { tool, exec } = makeHost();
-  const created = await tool('mps_task').execute({ action: 'open', title: '分组', assignee: 's-prunus' }, exec('s-wisteria'));
-  const grouped = await tool('mps_task').execute({ action: 'group' }, exec('s-wisteria'));
-  const seat = grouped.groups.find((group) => group.sessionId === 's-prunus');
-  assert.ok(seat, 'the assignee gets its own group');
-  assert.ok(seat.tasks.some((task) => task.taskId === created.task.taskId));
-});
-
-test('context reads around a message, and full:true attaches the call to its answer', async () => {
-  const events = [
-    { type: 'user/message', time: 1000, data: { id: 'm-1', content: [{ type: 'text', text: '第一问' }] } },
-    { type: 'tool/call', time: 1001, data: { name: 'mps_list', arguments: {} } },
-    { type: 'assistant/message', time: 1002, data: { message: { content: [{ type: 'text', text: '第一答' }] } } },
-    { type: 'user/message', time: 1003, data: { id: 'm-2', content: [{ type: 'text', text: '第二问' }] } },
-  ];
-  const { core } = makeHost({ events });
-  const sender = { id: 's-wisteria' };
-
-  const plain = await core.task({ action: 'context', messageId: 'm-2', full: false, sender });
-  assert.equal(plain.messages.length, 3);
-  assert.equal(plain.messages.at(-1).text, '第二问', 'full:false leaves the text alone');
-
-  const full = await core.task({ action: 'context', messageId: 'm-2', full: true, sender });
-  assert.match(full.messages[1].text, /^〔调用〕→ mps_list\(\{\}\)\n第一答$/u);
 });
 
 test('find answers from the ledger: interrupted is empty, mentions needs a card', async () => {

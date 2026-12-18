@@ -6488,9 +6488,9 @@ function speechCacheKey(messageId, voice, model) {
         let observer = null
         try {
           observer = new MutationObserver(mountButton)
-          observer.observe(document.body, { childList: true, subtree: true })
+          observer.observe(document.body, { childList: true, subtree: false })
         } catch {}
-        const timer = setInterval(mountButton, 1500)
+        const timer = setInterval(mountButton, 4000)
 
         const dispose = () => {
           clearInterval(timer)

@@ -231,11 +231,11 @@ test('leader edits reuse core.setLeader: self-lead, loop and unknown target are 
 
 test('dry run rehearses the real refusals and writes nothing', async () => {
   const { core, tool } = makeHost();
-  const selfDry = await tool('mps_set_info').execute({ sessionId: DEV, leader: DEV }, execFor(CHIEF, 'wisteria'));
+  const selfDry = await tool('mps_set_info').execute({ sessionId: DEV, leader: DEV, dry_run: true }, execFor(CHIEF, 'wisteria'));
   assert.equal(selfDry.ok, false, 'a dry run must still refuse self-lead');
   assert.equal(selfDry.dryRun, true);
 
-  const ok = await tool('mps_set_info').execute({ sessionId: DEV, leader: MAID, description: 'x' }, execFor(CHIEF, 'wisteria'));
+  const ok = await tool('mps_set_info').execute({ sessionId: DEV, leader: MAID, description: 'x', dry_run: true }, execFor(CHIEF, 'wisteria'));
   assert.equal(ok.ok, true, ok.note);
   assert.deepEqual(ok.changed, []);
   assert.match(ok.note, /dry run|未写入/u);

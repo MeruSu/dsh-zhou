@@ -1,3 +1,11 @@
+## 3.39.0
+
+- **新增组件：外部 MCP Streamable HTTP 桥接（`dsh-zhou/mcp-host`）**：
+  - **纯 `node:*` 零依赖实现 MCP Streamable HTTP（`2025-03-26` / `2025-06-18` / `2024-11-05` 协商兼容）**（`lib/mcp-bridge/`、`mcp-host.js`）：默认关闭、不带域名与令牌；仅当 `<DSH_HOME>/dsh-zhou/mcp.json` 开启 `enabled: true` 且配置了非空令牌时，在固定回环端口（默认 `127.0.0.1:18970/mcp`）与宿主 `/mps-mcp` 上同时提供 JSON-RPC 2.0 端点，跨 DSH 重启无需更改客户端或 `cloudflared` 地址。
+  - **双层令牌权限栅栏（`local` vs `remote`）**：采用 SHA-256 `timingSafeEqual` 常量时间验票，支持 `Authorization: Bearer`、`X-MCP-Token` 与 `?token=`；`localToken`（供本机 Antigravity 等总控调度）拥有全量 `mps_*` 工具面；`remoteToken`（供 Cloudflare Tunnel + OAuth Worker 转接手机端 Gemini / ChatGPT）默认仅开放安全读写子集（`remoteAllowedTools`）并支持 `remoteAllowedTargets` 目标会话白名单，物理拦截公网误调 `mps_remove` / `mps_set_preset` / `mps_tool_root` 等高危操作。
+  - **零拷贝复用 `mps_*` 注册定义 + 新增 `mps_wait_idle`**：自动采集 `lib/chief/tools.js` 与同宿主 `mps_pos_*` / `mps_rule_manage` 定义，并将 `oneOf` 可空字段归一化为跨平台严格 JSON Schema；新增桥接专属工具 `mps_wait_idle`，可在服务端挂起等待目标会话回合结束并顺带返回最新 `mps_read` 记录，避免外部模型烧 Token 轮询。
+  - **R2 备份排除同步更新**：`dsh-zhou/mcp.json` 已加入 `lib/chief/backup-exclusions.js`。
+
 ## 3.38.0
 
 - **新增组件：思维链上下文提醒（`dsh-zhou/cot-injector`）**：

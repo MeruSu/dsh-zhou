@@ -326,7 +326,7 @@ test('group 4: the cache key cannot be forged by joining two fields', () => {
 
 test('3.21.0: the backup list names speech.json, and matches on the absolute path only', () => {
   const home = mkdtempSync(join(tmpdir(), 'speech-excl-'))
-  assert.deepEqual(exclusions.BACKUP_EXCLUSION_PATHS, ['dsh-zhou/speech.json'])
+  assert.deepEqual(exclusions.BACKUP_EXCLUSION_PATHS, ['dsh-zhou/speech.json', 'dsh-zhou/mcp.json'])
   const mine = exclusions.isBackupExcluded(home, join(home, 'dsh-zhou', 'speech.json'))
   assert.equal(mine.excluded, true)
   assert.match(mine.why, /apiKey/)

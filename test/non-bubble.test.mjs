@@ -82,7 +82,7 @@ test('3.13.0: a rendered envelope is delivered without a second attribution line
     '【来自 caller (s-caller) · 对话线 th-1 · 消息 m-1 · 2026-12-04 09:00】',
     '--- message ---',
     'hello',
-    '↩ 用 mps_send 回复，带上 thread 与 re',
+    '↩ 当你需要回复的时候，用 mps_send 回复，带上 thread 与 re',
   ].join('\n');
   const receipt = await core.send({ to: 's-target', message: text, sender: CALLER });
   assert.equal(receipt.delivered, true);

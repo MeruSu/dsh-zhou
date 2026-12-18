@@ -48,10 +48,14 @@ const legacy = (input) => {
   return `[session-core v1] ${attributes.join(' ')}\n${meta.join('\n')}\n--- message ---\n${input.text}\n--- reply ---\n${reply}\n`;
 };
 
-test('3.13.0: the header is one line with the six items and nothing else', () => {
+test('3.13.0: the header is one line with who, when, kind and task — and nothing else', () => {
   const text = renderEnvelope({ ...base, taskId: 't-123' });
   const lines = text.split('\n');
-  assert.match(lines[0], /^【来自 parent \(session-parent\) · 任务 t-123 · 对话线 th-1 · 消息 m-1 · \d{4}-\d{2}-\d{2} \d{2}:\d{2}】$/u);
+  assert.match(lines[0], /^【来自 parent \(session-parent\) · \d{4}-\d{2}-\d{2} \d{2}:\d{2} · 任务 t-123】$/u);
+  // The reply coordinates (thread and this message's id) moved to the footer:
+  // they are an instruction for the receiver, not a field of the header.
+  assert.equal(lines[0].includes('对话线'), false);
+  assert.equal(lines[0].includes('消息 '), false);
   // The old shape's costs are gone: no protocol banner, no hop counter, no cwd.
   assert.equal(text.includes('[session-core v1]'), false);
   assert.equal(text.includes('hop='), false);
@@ -64,7 +68,7 @@ test('3.13.0: the header is one line with the six items and nothing else', () =>
 test('3.13.0: the footer is a single line and names only the reply tool', () => {
   const text = renderEnvelope(base);
   const lines = text.trimEnd().split('\n');
-  assert.match(lines[lines.length - 1], /^↩ 用 mps_send 回复，带上 thread 与 re$/u);
+  assert.equal(lines[lines.length - 1], '【如果需要回复：用 mps_send，带上 thread th-1 和 re m-1】');
   assert.equal(text.includes('--- reply ---'), false);
   // The nine-line boilerplate is what this version exists to remove.
   assert.equal(text.includes('send_message'), false);
@@ -126,7 +130,10 @@ test('3.13.0: parseEnvelope reads the new header back into the same fields', () 
   assert.equal(parsed.from, 'session-parent');
   assert.equal(parsed.fromTitle, 'parent');
   assert.equal(parsed.messageId, 'm-1');
-  assert.equal(parsed.replyTo, 'm-0');
+  // `re` on the footer line is this message's own id — what the receiver must
+  // pass as `re` when answering. What this message answers is no longer
+  // printed, so it is not recovered; nothing downstream reads it.
+  assert.equal(parsed.replyTo, undefined);
   assert.equal(parsed.threadId, 'th-1');
   assert.equal(parsed.taskId, 't-123');
   assert.equal(parsed.kind, 'task');
@@ -137,7 +144,7 @@ test('3.13.0: parseEnvelope reads the new header back into the same fields', () 
   // as local `YYYY-MM-DD HH:mm`: the same minute as the sender's ISO stamp, with
   // seconds and milliseconds gone on purpose. Everything else is exact.
   assert.match(parsed.sentAt, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/u);
-  assert.equal(parsed.sentAt, text.split('\n')[0].match(/· (\d{4}-\d{2}-\d{2} \d{2}:\d{2})】$/u)[1]);
+  assert.equal(parsed.sentAt, text.split('\n')[0].match(/(\d{4}-\d{2}-\d{2} \d{2}:\d{2})/u)[1]);
   assert.ok(Math.abs(Date.parse(parsed.sentAt) - Date.parse(base.time)) < 60_000, 'same minute as the input');
   assert.equal(
     parsed.sentAt,
@@ -220,7 +227,7 @@ test('3.14.0: every id shape the host can produce stays under the hard ceiling',
     seen.push(`${fromId.length}:${head.length + foot.length}`);
     assert.ok(head.length + foot.length <= 190, `id length ${fromId.length} => header+footer = ${head.length + foot.length}`);
   }
-  assert.equal(seen.join(' '), '29:167 32:170 44:182 36:174', `per-shape totals: ${seen.join(' ')}`);
+  assert.equal(seen.join(' '), '29:147 32:150 44:162 36:154', `per-shape totals: ${seen.join(' ')}`);
 });
 
 test('3.14.0: the typical header must not grow past 165 even though the ceiling is 190', () => {

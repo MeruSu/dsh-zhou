@@ -801,3 +801,43 @@ node tools/preset-healthcheck.mjs --json
   所以**不要把四档当成禁用这些工具的手段**，也不要指望 Host 白名单能保护它们 —— 白名单里已经没有这 8 个名字了。
 
 推论：想让某个工具能被四档管，就必须让它注册在 profile 根，不要在 Agent 的 `ctx.tools` 上注册。
+
+---
+
+## 十五、外部 MCP 桥接（`dsh-zhou/mcp-host`，3.39.0）
+
+把本宿主里的 `mps_*` 协调工具通过 **MCP Streamable HTTP** 暴露给进程外的总控智能体（如本机 Antigravity）或经 Cloudflare Tunnel + OAuth Worker 转接的手机端（Gemini / ChatGPT）。
+
+- **默认关闭、零凭据随包**：没有配置文件、或 `enabled !== true`、或两个令牌都为空时，不监听独立端口，访问宿主 `/mps-mcp` 也直接回 `503 E_MCP_NOT_CONFIGURED`。
+- **配置文件**：`<DSH_HOME>/dsh-zhou/mcp.json`（已列入 `backup-exclusions.js`，不进 R2 备份）：
+
+```json
+{
+  "enabled": true,
+  "host": "127.0.0.1",
+  "port": 18970,
+  "path": "/mcp",
+  "localToken": "<高熵密钥-仅供本机总控>",
+  "remoteToken": "<高熵密钥-仅供Cloudflare边缘网关>",
+  "localCaller": {
+    "sessionId": "session-antigravity-chief",
+    "title": "Antigravity Chief"
+  },
+  "remoteCaller": {
+    "sessionId": "session-remote-mobile",
+    "title": "Mobile Remote"
+  },
+  "remoteAllowedTools": [
+    "mps_list", "mps_read", "mps_find", "mps_task", "mps_info",
+    "mps_now", "mps_send", "mps_wait_idle", "mps_pos_list",
+    "mps_tool_list", "mps_tool_stats"
+  ],
+  "remoteAllowedTargets": []
+}
+```
+
+- **两层权限**：
+  - `localToken`：看到并可调用全量 `mps_*` + `mps_wait_idle`。
+  - `remoteToken`：只能看到并调用 `remoteAllowedTools` 里的工具（默认封禁 `mps_remove`、`mps_set_preset`、`mps_tool_root`、`mps_set_info` 等改写/破坏类工具）；若 `remoteAllowedTargets` 非空，则 `mps_send` / `mps_wait_idle` 只能投向白名单内的目标。
+- **鉴权传参**：支持 `Authorization: Bearer <token>`、`X-MCP-Token: <token>` 或 URL 查询参数 `?token=<token>`。健康探针：`GET /mcp/health`。
+- **`mps_wait_idle`**：桥接层附带的等待工具（`{ to, wait_seconds, include_read, limit }`），在服务端轮询 `core.isRunning` 等目标回合落地后一次性带回最新 `mps_read` 结果，免去外部客户端反复发请求轮询。
