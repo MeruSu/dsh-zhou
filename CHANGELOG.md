@@ -1,3 +1,8 @@
+## 3.39.6
+
+- **修复思维链提醒（`cot-injector`）完全不触发**：0.3 内核不再触发 `agent.session.on('append')`，改为全局 `ctx.on('session/event', ...)` 监听（原逻辑不变），按 `session.id` 缓冲，触发时用 `ctx.get('agents')?.list()` 取回 agent；`rule-stats.json` 与审计日志随之恢复。
+- 新增接线测试：`session/event` → 评估命中 → 统计 +1 → `agent/pre-step` 注入。
+
 ## 3.39.5
 
 - **关系图新增星图视图**（径向树布局 + orb 视觉）：实线=leader 主树，虚线=近 7 天聊过的会话；工具条可切换「力导/星图」，视图写入设置持久化。
