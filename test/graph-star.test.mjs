@@ -242,3 +242,39 @@ test('源码守卫：工具条有 力导/星图 切换，viewMode 默认 force �
   assert.match(source, /function drawNode\(n\)/)
   assert.match(source, /function pick\(px, py\)/)
 })
+
+test('starZoomAt: 以光标为锚点缩放，光标下的世界坐标保持不变', () => {
+  const W = 800, H = 600, baseK = 0.5
+  const start = { scale: 1, tx: 0, ty: 0 }
+  const px = 500, py = 200
+  const before = { wx: (px - (W / 2 + start.tx)) / (baseK * start.scale), wy: (py - (H / 2 + start.ty)) / (baseK * start.scale) }
+  const next = star.starZoomAt(start, baseK, px, py, W, H, 2)
+  assert.ok(Math.abs(next.scale - 2) < 1e-9)
+  const after = { wx: (px - (W / 2 + next.tx)) / (baseK * next.scale), wy: (py - (H / 2 + next.ty)) / (baseK * next.scale) }
+  assert.ok(Math.abs(after.wx - before.wx) < 1e-9)
+  assert.ok(Math.abs(after.wy - before.wy) < 1e-9)
+})
+
+test('starZoomAt: 缩放倍率夹在 0.2 到 8 之间', () => {
+  const start = { scale: 1, tx: 0, ty: 0 }
+  assert.equal(star.starZoomAt(start, 0.5, 400, 300, 800, 600, 100).scale, 8)
+  assert.equal(star.starZoomAt(start, 0.5, 400, 300, 800, 600, 0.001).scale, 0.2)
+})
+
+test('源码守卫：工具条只有 动态树/静态树 两个按钮，颜色继承主题，平移缩放只在静态树', () => {
+  // 只有两个 data-view 按钮；旧的其它按钮都删掉了
+  const buttons = source.match(/<button[^>]*>/g) || []
+  assert.equal(buttons.length, 2, '工具条应当只剩两个按钮')
+  assert.match(source, />动态树</)
+  assert.match(source, />静态树</)
+  assert.ok(!/data-relax|data-up|data-down|data-labels|data-set|data-reset/.test(source), '旧按钮不应残留')
+  // 主题色：没有写死的白色底/白按钮，走 CSS 变量
+  assert.ok(!source.includes('is-light .msv-bar'), '不应再写死浅色条样式')
+  assert.match(source, /\.msv-bar\{[^}]*background:transparent/)
+  assert.match(source, /--dsw-alias-label-primary/)
+  // 平移与滚轮缩放在静态树分支里
+  assert.match(source, /let starView = \{ scale: 1, tx: 0, ty: 0 \}/)
+  assert.match(source, /cv\.addEventListener\('wheel'/)
+  assert.match(source, /if \(viewMode !== 'star' \|\| !star\) return/)
+  assert.match(source, /panStar = \{ x: p\.x, y: p\.y, tx: starView\.tx, ty: starView\.ty \}/)
+})

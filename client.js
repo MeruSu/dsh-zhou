@@ -13,71 +13,36 @@ window.__ModuleLoader__.load({
 
     const CSS = `
       .msv-view{position:absolute;inset:0;display:flex;flex-direction:column;background:transparent;overflow:hidden}
-      .msv-view.is-light .msv-bar{color:#33415c;background:rgba(255,255,255,.86);border-bottom:1px solid rgba(15,23,42,.10)}
-      .msv-view.is-light .msv-title{color:#0f172a}
-      .msv-view.is-light .msv-note{color:#7b869c}
-      .msv-view.is-light .msv-bar button{color:#33415c;background:#fff;border-color:rgba(15,23,42,.14)}
-      .msv-view.is-light .msv-bar button:hover{background:#f4f7fc;border-color:rgba(15,23,42,.26);color:#0f172a}
-      .msv-view.is-light .msv-bar button.on{background:rgba(37,99,235,.12);border-color:rgba(37,99,235,.35);color:#1d4ed8}
-      .msv-bar{flex:0 0 auto;display:flex;align-items:center;gap:10px;height:34px;padding:0 12px;color:#cfd8ea;
-        background:transparent;border-bottom:1px solid rgba(15,23,42,.08);
+      .msv-bar{flex:0 0 auto;display:flex;align-items:center;gap:10px;height:34px;padding:0 12px;
+        color:var(--dsw-alias-label-primary,var(--dsh-text-primary,currentColor));
+        background:transparent;border-bottom:1px solid var(--dsw-alias-border-l2,var(--dsh-border,rgba(127,127,127,.2)));
         font:12px/1 "Segoe UI","Microsoft YaHei",ui-sans-serif,sans-serif}
-      .msv-title{font-weight:600;letter-spacing:.3px;color:#e7ecf7}
-      .msv-note{color:#6c768c}
+      .msv-title{font-weight:600;letter-spacing:.3px;color:inherit}
+      .msv-note{color:var(--dsw-alias-label-tertiary,var(--dsh-text-secondary,currentColor));opacity:.8}
       .msv-spacer{flex:1 1 auto}
-      .msv-bar button{font:inherit;color:#cfd8ea;background:rgba(22,27,39,.85);
-        border:1px solid rgba(255,255,255,.09);padding:4px 9px;border-radius:7px;cursor:pointer}
-      .msv-bar button:hover{background:rgba(34,42,60,.95);border-color:rgba(255,255,255,.18);color:#fff}
-      .msv-bar button.on{background:rgba(84,140,255,.22);border-color:rgba(120,170,255,.45);color:#dbe7ff}
+      .msv-bar button{font:inherit;color:inherit;background:transparent;
+        border:1px solid var(--dsw-alias-border-l2,var(--dsh-border,rgba(127,127,127,.3)));
+        padding:4px 9px;border-radius:7px;cursor:pointer}
+      .msv-bar button:hover{background:var(--dsw-alias-interactive-bg-hover,var(--dsh-surface-hover,rgba(127,127,127,.12)));
+        border-color:var(--dsw-alias-state-business-primary,var(--dsh-accent,currentColor))}
+      .msv-bar button.on{background:var(--dsw-alias-interactive-bg-hover,var(--dsh-surface-active,rgba(127,127,127,.16)));
+        border-color:var(--dsw-alias-state-business-primary,var(--dsh-accent,currentColor));
+        color:var(--dsw-alias-state-business-primary,var(--dsh-accent,inherit))}
       .msv-canvas{flex:1 1 auto;min-height:0;display:block;width:100%;height:0;cursor:default;touch-action:none}
       .msv-err{position:absolute;inset:44px 0 0;display:flex;align-items:center;justify-content:center;padding:24px;
         text-align:center;font:13px/1.7 "Segoe UI","Microsoft YaHei",ui-sans-serif,sans-serif;color:#e08a7a;white-space:pre-wrap}
       .msv-err[hidden]{display:none}
-      .msv-view.is-light .msv-err{color:#b4331f}
       .msv-canvas.is-dragging{cursor:grabbing}
-      .msv-set{position:absolute;top:44px;right:12px;z-index:5;min-width:236px;display:flex;flex-direction:column;gap:8px;
-        padding:12px 14px;border-radius:10px;color:#cfd8ea;background:rgba(12,16,24,.96);
-        border:1px solid rgba(150,175,210,.22);box-shadow:0 12px 28px rgba(0,0,0,.35);
-        font:12px/1.5 "Segoe UI","Microsoft YaHei",ui-sans-serif,sans-serif}
-      .msv-set[hidden]{display:none}
-      .msv-row{display:flex;align-items:center;gap:8px}
-      .msv-row>span{width:58px;white-space:nowrap;color:#9aa6bd}
-      .msv-row input[type=range]{flex:1 1 auto;accent-color:#6a9bcc}
-      .msv-row b{width:42px;text-align:right;color:#e7ecf7;font-weight:600}
-      .msv-set-foot{justify-content:flex-end}
-      .msv-view.is-light .msv-set{color:#33415c;background:rgba(255,255,255,.97);border-color:rgba(15,23,42,.14)}
-      .msv-view.is-light .msv-row>span{color:#5a6a84}
-      .msv-view.is-light .msv-row b{color:#0f172a}
     `
 
     const MARKUP = `
-      <section class="msv-view is-light">
+      <section class="msv-view">
         <div class="msv-bar">
           <span class="msv-title">会话关系图</span>
           <span class="msv-note">读取中…</span>
           <span class="msv-spacer"></span>
-          <button type="button" data-view="force" class="on" title="力导视图（d3 物理）">力导</button>
-          <button type="button" data-view="star" title="星图视图（径向树）">星图</button>
-          <button type="button" data-relax>重排</button>
-          <button type="button" data-up title="球放大 5%">放大</button>
-          <button type="button" data-down title="球缩小 5%">缩小</button>
-          <button type="button" data-labels class="on">标签</button>
-          <button type="button" data-set>设置</button>
-          <button type="button" data-reset>复位</button>
-        </div>
-        <div class="msv-set" hidden>
-          <label class="msv-row"><span>球透明度</span>
-            <input type="range" min="20" max="100" step="1" value="70" data-alpha>
-            <b data-alpha-out>70%</b>
-          </label>
-          <label class="msv-row"><span>球大小</span>
-            <input type="range" min="40" max="240" step="5" value="100" data-size>
-            <b data-size-out>100%</b>
-          </label>
-          <div class="msv-row msv-set-foot">
-            <span></span>
-            <button type="button" data-set-reset>恢复默认</button>
-          </div>
+          <button type="button" data-view="force" class="on" title="动态树（d3 力导）">动态树</button>
+          <button type="button" data-view="star" title="静态树（径向树；可拖动、滚轮缩放）">静态树</button>
         </div>
         <div class="msv-err" hidden></div>
         <canvas class="msv-canvas"></canvas>
@@ -182,6 +147,8 @@ window.__ModuleLoader__.load({
       let star = null
       let chatPairs = []
       let chatDays = 7
+      /* 静态树自己的平移/缩放（只有星图用）：scale 是相对 fit 的倍率，tx/ty 是画布中心偏移。 */
+      let starView = { scale: 1, tx: 0, ty: 0 }
 
       /* Settings live in localStorage so a reload keeps the user's own look. */
       const savedSettings = (() => {
@@ -754,10 +721,16 @@ window.__ModuleLoader__.load({
         return Math.max(0.05, Math.min(1, (W - 2 * pad) / bw, (H - 2 * pad) / bh))
       }
 
+      /* 静态树最终的变换：先 fit，再叠加用户的平移与缩放。 */
+      function starTransform() {
+        const base = starScale()
+        return { k: base * starView.scale, cx: W / 2 + starView.tx, cy: H / 2 + starView.ty }
+      }
+
       function drawStar() {
-        const k = starScale()
+        const { k, cx, cy } = starTransform()
         ctx.save()
-        ctx.translate(W / 2, H / 2)
+        ctx.translate(cx, cy)
         ctx.scale(k, k)
         ctx.lineCap = 'round'
         const at = (ref) => (typeof ref === 'object' && ref ? ref : star.nodeById.get(ref))
@@ -883,8 +856,8 @@ window.__ModuleLoader__.load({
 
       function pickStar(px, py) {
         if (!star) return null
-        const k = starScale()
-        const wx = (px - W / 2) / k, wy = (py - H / 2) / k
+        const { k, cx, cy } = starTransform()
+        const wx = (px - cx) / k, wy = (py - cy) / k
         for (let i = star.nodes.length - 1; i >= 0; i -= 1) {
           const n = star.nodes[i]
           const hit = n.r + 4 / k
@@ -1011,6 +984,7 @@ window.__ModuleLoader__.load({
       /* A click opens the Session the ball stands for; a drag only moves the ball.
          `pressed` remembers where the pointer went down so the two can be told apart. */
       let pressed = null
+      let panStar = null
       cv.addEventListener('pointerdown', (event) => {
         const p = local(event)
         const n = viewMode === 'star' ? pickStar(p.x, p.y) : pick(p.x, p.y)
@@ -1022,6 +996,13 @@ window.__ModuleLoader__.load({
           n.fx = n.x; n.fy = n.y
           cv.setPointerCapture(event.pointerId)
           cv.classList.add('is-dragging')
+          return
+        }
+        if (viewMode === 'star') {
+          /* 空白处按下：拖动画布（静态树专属；动态树保持原样不动）。 */
+          panStar = { x: p.x, y: p.y, tx: starView.tx, ty: starView.ty }
+          cv.setPointerCapture(event.pointerId)
+          cv.classList.add('is-dragging')
         }
       })
 
@@ -1030,6 +1011,10 @@ window.__ModuleLoader__.load({
         if (dragNode) {
           const w = toWorld(p.x, p.y)
           dragNode.fx = w.x; dragNode.fy = w.y
+          return
+        }
+        if (panStar) {
+          starView = { scale: starView.scale, tx: panStar.tx + (p.x - panStar.x), ty: panStar.ty + (p.y - panStar.y) }
           return
         }
         const n = viewMode === 'star' ? pickStar(p.x, p.y) : pick(p.x, p.y)
@@ -1065,11 +1050,21 @@ window.__ModuleLoader__.load({
           if (tapped && pressed.node.id) bridge.open(pressed.node.id)
         }
         pressed = null
+        panStar = null
         cv.classList.remove('is-dragging')
       }
       cv.addEventListener('pointerup', release)
       cv.addEventListener('pointercancel', release)
       cv.addEventListener('pointerleave', () => { hover = null; hoverSet = new Set() })
+
+      /* 滚轮缩放：只在静态树生效，按光标所在点缩放（光标下的世界坐标保持不动）。 */
+      cv.addEventListener('wheel', (event) => {
+        if (viewMode !== 'star' || !star) return
+        event.preventDefault()
+        const p = local(event)
+        const factor = event.deltaY < 0 ? 1.12 : 1 / 1.12
+        starView = starZoomAt(starView, starScale(), p.x, p.y, W, H, factor)
+      }, { passive: false })
 
       cv.addEventListener('dblclick', (event) => {
         if (viewMode === 'star') return
@@ -1089,9 +1084,6 @@ window.__ModuleLoader__.load({
         sim.alpha(1).restart()
       })
 
-      const relax = box.querySelector('[data-relax]')
-      const labels = box.querySelector('[data-labels]')
-      const reset = box.querySelector('[data-reset]')
       const viewButtons = [...box.querySelectorAll('[data-view]')]
       const paintView = () => {
         for (const el of viewButtons) el.classList.toggle('on', el.getAttribute('data-view') === viewMode)
@@ -1101,56 +1093,11 @@ window.__ModuleLoader__.load({
         const next = el.getAttribute('data-view') === 'star' ? 'star' : 'force'
         if (next === viewMode) return
         viewMode = next
+        starView = { scale: 1, tx: 0, ty: 0 }
         hover = null; hoverSet = new Set(); dragNode = null; pressed = null
         cv.classList.remove('is-dragging')
         paintView(); stat(); saveSettings()
       })
-      if (relax) relax.addEventListener('click', () => { if (viewMode !== 'star') scatter() })
-      if (labels) labels.addEventListener('click', () => { showLabels = !showLabels; labels.classList.toggle('on', showLabels); saveSettings() })
-      const up = box.querySelector('[data-up]')
-      const down = box.querySelector('[data-down]')
-      const bump = (factor) => {
-        if (viewMode === 'star') return
-        sizeScale = Math.min(2.4, Math.max(0.4, sizeScale * factor))
-        applyScale(); stat(); saveSettings()
-        if (sizeInput) { sizeInput.value = String(Math.round(bridge.size * 100)); if (sizeOut) sizeOut.textContent = `${Math.round(sizeScale * 100)}%` }
-      }
-      if (up) up.addEventListener('click', () => bump(1.05))
-      if (down) down.addEventListener('click', () => bump(1 / 1.05))
-      if (reset) reset.addEventListener('click', () => { if (viewMode !== 'star') scatter() })
-
-      /* ---------- settings: ball opacity and ball size, remembered across reloads ---------- */
-      const settings = box.querySelector('.msv-set')
-      const setBtn = box.querySelector('[data-set]')
-      const alphaInput = box.querySelector('[data-alpha]')
-      const alphaOut = box.querySelector('[data-alpha-out]')
-      const sizeInput = box.querySelector('[data-size]')
-      const sizeOut = box.querySelector('[data-size-out]')
-      const setReset = box.querySelector('[data-set-reset]')
-      const paintSettings = () => {
-        if (alphaInput) alphaInput.value = String(Math.round(bridge.alpha * 100))
-        if (alphaOut) alphaOut.textContent = `${Math.round(ballAlpha * 100)}%`
-        if (sizeInput) sizeInput.value = String(Math.round(sizeScale * 100))
-        if (sizeOut) sizeOut.textContent = `${Math.round(sizeScale * 100)}%`
-      }
-      if (setBtn && settings) setBtn.addEventListener('click', () => {
-        settings.hidden = !settings.hidden
-        setBtn.classList.toggle('on', !settings.hidden)
-      })
-      if (alphaInput) alphaInput.addEventListener('input', () => {
-        ballAlpha = Math.min(1, Math.max(0.2, Number(alphaInput.value) / 100))
-        if (alphaOut) alphaOut.textContent = `${Math.round(ballAlpha * 100)}%`
-        saveSettings()
-      })
-      if (sizeInput) sizeInput.addEventListener('input', () => {
-        sizeScale = Math.min(2.4, Math.max(0.4, Number(sizeInput.value) / 100))
-        applyScale(); stat(); saveSettings()
-        if (sizeOut) sizeOut.textContent = `${Math.round(sizeScale * 100)}%`
-      })
-      if (setReset) setReset.addEventListener('click', () => {
-        ballAlpha = 0.7; sizeScale = 1; applyScale(); stat(); paintSettings(); saveSettings()
-      })
-      paintSettings()
 
       function stat() {
         const note = box.querySelector('.msv-note')
@@ -1395,8 +1342,26 @@ window.__ModuleLoader__.load({
       return { rootId, nodes, links: treeLinks.concat(chatLinks), treeLinks, chatLinks, nodeById }
     }
 
+    /* 静态树的滚轮缩放：以光标 (px,py) 为锚点，保持该点下的世界坐标不动。
+       view = { scale, tx, ty }，屏幕 = 画布中心 + (tx,ty) + 世界坐标 * (baseK * scale)。 */
+    function starZoomAt(viewState, baseK, px, py, W, H, factor) {
+      const current = viewState || { scale: 1, tx: 0, ty: 0 }
+      const scale = Math.min(8, Math.max(0.2, current.scale * factor))
+      const oldK = baseK * current.scale
+      const cx = W / 2 + current.tx
+      const cy = H / 2 + current.ty
+      const wx = (px - cx) / oldK
+      const wy = (py - cy) / oldK
+      const newK = baseK * scale
+      return {
+        scale,
+        tx: px - W / 2 - wx * newK,
+        ty: py - H / 2 - wy * newK,
+      }
+    }
+
     module.exports.star = Object.freeze({
-      buildStar, starReadData,
+      buildStar, starReadData, starZoomAt,
       STAR_ROOT_SIZE, STAR_ORB_SIZE, STAR_FIRST_RING, STAR_RING_STEP, STAR_MIN_ARC,
       STAR_STATUS_META, STAR_EDGE_STYLE,
     })
