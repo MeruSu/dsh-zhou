@@ -8,7 +8,8 @@ import { UsageLedger, resolveLedgerPath as resolveUsageLedgerPath } from './usag
 import { DEFAULT_CONFIG } from './lib/chief/config.js'
 import { mainBrainPath, readMainBrain } from './lib/chief/main-brain.js'
 import { describeTasks } from './lib/chief/task-board.js'
-import { describeMessages, readMessage } from './lib/chief/message-board.js'
+import { describeMessages, readMessage, listDays, readDay } from './lib/chief/message-board.js'
+import { messagesDir } from './lib/chief/message-archive.js'
 import { makeHierarchy } from './lib/chief/tree.js'
 import { resolveLayout } from './lib/chief/layout.js'
 
@@ -147,6 +148,57 @@ export async function readSessionHeaders() {
     }
   }
   return out
+}
+
+/**
+ * Unordered Session pairs that messaged each other in the last `days` days,
+ * read from the delivery archive (`<DSH_HOME>/session-core/messages`).
+ *
+ * The star view draws an edge between two sessions that actually talked to each
+ * other, so the pair is unordered (`a` < `b`) and both directions fold into one
+ * count. A missing or unreadable archive is not an error: the graph then has no
+ * chat edges, `[]`.
+ *
+ * @param {number} [days] - trailing window in days; defaults to 7.
+ * @param {number} [now] - epoch ms; defaults to the wall clock (tests pass one).
+ * @returns {Array<{a:string, b:string, count:number, lastAt:number}>} pairs, newest first.
+ */
+export function readChatPairs(days = 7, now = Date.now()) {
+  const windowDays = Number.isFinite(days) && days > 0 ? days : 7
+  const since = now - windowDays * 86400_000
+  // `listDays` yields `day` as epoch ms of LOCAL midnight (see day-files.js
+  // dayOf), so the oldest day worth reading is the local midnight at or before
+  // the window's start. The exact per-record cut is `at >= since` below.
+  const start = new Date(since)
+  const cutoffDay = new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime()
+  let files
+  try {
+    files = listDays(messagesDir()).filter((entry) => entry.day >= cutoffDay)
+  } catch {
+    return []
+  }
+  const pairs = new Map()
+  for (const entry of files) {
+    let read
+    try { read = readDay(entry.path) } catch { continue }
+    for (const record of read.records) {
+      const at = Number.isFinite(record?.at) ? record.at : 0
+      if (at < since) continue
+      const fromId = String(record?.from?.id ?? '')
+      const toId = String(record?.to?.id ?? '')
+      if (fromId === '' || toId === '' || fromId === toId) continue
+      const a = fromId < toId ? fromId : toId
+      const b = fromId < toId ? toId : fromId
+      const key = a + '\u0000' + b
+      const existing = pairs.get(key)
+      if (existing === undefined) pairs.set(key, { a, b, count: 1, lastAt: at })
+      else {
+        existing.count += 1
+        if (at > existing.lastAt) existing.lastAt = at
+      }
+    }
+  }
+  return [...pairs.values()].sort((left, right) => right.lastAt - left.lastAt)
 }
 
 
@@ -337,6 +389,14 @@ export async function readSessions(ctx) {
     }
   })
   entries.sort((a, b) => b.lastActivityAt - a.lastActivityAt)
+  // Star-view chat edges: keep only pairs whose both ends are drawn nodes.
+  const drawnIds = new Set(entries.map((entry) => entry.sessionId))
+  let chatPairs = []
+  try {
+    chatPairs = readChatPairs(7).filter((pair) => drawnIds.has(pair.a) && drawnIds.has(pair.b))
+  } catch {
+    chatPairs = []
+  }
   return {
     ok: true,
     source: 'sessionController.list',
@@ -344,6 +404,8 @@ export async function readSessions(ctx) {
     chiefId,
     total: entries.length,
     entries,
+    chatPairs,
+    chatDays: 7,
   }
 }
 

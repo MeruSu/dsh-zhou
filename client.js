@@ -56,6 +56,8 @@ window.__ModuleLoader__.load({
           <span class="msv-title">会话关系图</span>
           <span class="msv-note">读取中…</span>
           <span class="msv-spacer"></span>
+          <button type="button" data-view="force" class="on" title="力导视图（d3 物理）">力导</button>
+          <button type="button" data-view="star" title="星图视图（径向树）">星图</button>
           <button type="button" data-relax>重排</button>
           <button type="button" data-up title="球放大 5%">放大</button>
           <button type="button" data-down title="球缩小 5%">缩小</button>
@@ -177,6 +179,9 @@ window.__ModuleLoader__.load({
       let view = { x: 0, y: 0, k: 1 }
       let hover = null, hoverSet = new Set()
       let dragNode = null
+      let star = null
+      let chatPairs = []
+      let chatDays = 7
 
       /* Settings live in localStorage so a reload keeps the user's own look. */
       const savedSettings = (() => {
@@ -185,9 +190,11 @@ window.__ModuleLoader__.load({
       function saveSettings() {
         try {
           const current = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') || {}
-          localStorage.setItem(SETTINGS_KEY, JSON.stringify(Object.assign(current, { alpha: ballAlpha, labels: showLabels, size: sizeScale, link: linkScale })))
+          localStorage.setItem(SETTINGS_KEY, JSON.stringify(Object.assign(current, { alpha: ballAlpha, labels: showLabels, size: sizeScale, link: linkScale, viewMode })))
         } catch (error) {}
       }
+      // 视图模式：'force'（原 d3 力导）或 'star'（星图径向树）；老设置里没有该字段时默认 force。
+      let viewMode = savedSettings.viewMode === 'star' ? 'star' : 'force'
       let showLabels = savedSettings.labels !== false
       let sizeScale = Number.isFinite(savedSettings.size) ? savedSettings.size : 1
       // 2026-11-28 连线长度三轮（用户要 0.2 → 太短/太长 → 定 0.35）：这套连线长度是
@@ -564,6 +571,11 @@ window.__ModuleLoader__.load({
         const cv = box.querySelector('.msv-canvas')
         if (cv) cv.hidden = false
         sessionRows = data.entries
+        // 星图数据：chatPairs 缺失时优雅退化为无虚线；chatDays 缺失默认 7。
+        const chat = starReadData(data)
+        chatPairs = chat.pairs
+        chatDays = chat.days
+        star = buildStar(data.entries, data.chiefId, chatPairs)
         buildFromSessions(data.entries, data.chiefId)
         stat()
       }
@@ -693,6 +705,7 @@ window.__ModuleLoader__.load({
       function draw() {
         ctx.setTransform(DPR, 0, 0, DPR, 0, 0)
         ctx.clearRect(0, 0, W, H)
+        if (viewMode === 'star') { if (star) drawStar(); return }
 
         ctx.save()
         ctx.translate(view.x, view.y); ctx.scale(view.k, view.k)
@@ -724,6 +737,160 @@ window.__ModuleLoader__.load({
         }
         for (const n of [...nodes].sort((a, b) => a.r - b.r)) drawNode(n)
         ctx.restore()
+      }
+
+      /* ---------- 星图（radial tree）绘制：照 flow-notes-mcp 的 DagCanvas 视觉 ----------
+         世界坐标就是 CSS px（根 108、其他 78，环半径/角度由 buildStar 算好），画的时候
+         按画布整体 fit 缩放；看板内布局静态，不跑力导，也不做水中漂浮。 */
+      function starScale() {
+        if (!star || !star.nodes.length) return 1
+        let minx = 1e9, miny = 1e9, maxx = -1e9, maxy = -1e9
+        for (const n of star.nodes) {
+          minx = Math.min(minx, n.x - n.r); maxx = Math.max(maxx, n.x + n.r)
+          miny = Math.min(miny, n.y - n.r); maxy = Math.max(maxy, n.y + n.r)
+        }
+        const pad = 28
+        const bw = Math.max(1, maxx - minx), bh = Math.max(1, maxy - miny)
+        return Math.max(0.05, Math.min(1, (W - 2 * pad) / bw, (H - 2 * pad) / bh))
+      }
+
+      function drawStar() {
+        const k = starScale()
+        ctx.save()
+        ctx.translate(W / 2, H / 2)
+        ctx.scale(k, k)
+        ctx.lineCap = 'round'
+        const at = (ref) => (typeof ref === 'object' && ref ? ref : star.nodeById.get(ref))
+        // 先画边：树实线 + 聊天虚线；hover 时高亮相邻边、其余 dim。
+        for (const l of star.links) {
+          const a = at(l.source), b = at(l.target)
+          if (!a || !b) continue
+          const on = !!hover && (a === hover || b === hover)
+          const dimmed = !!hover && !on
+          const dx = b.x - a.x, dy = b.y - a.y
+          const len = Math.hypot(dx, dy) || 1
+          const nx = -dy / len, ny = dx / len
+          const bow = Math.min(18, len * 0.06)
+          const cx = (a.x + b.x) / 2 + nx * bow
+          const cy = (a.y + b.y) / 2 + ny * bow
+          const line = (width, color, alpha) => {
+            ctx.globalAlpha = alpha
+            ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.quadraticCurveTo(cx, cy, b.x, b.y)
+            ctx.strokeStyle = color
+            ctx.lineWidth = width / k
+            ctx.stroke()
+          }
+          if (l.kind === 'chat') {
+            ctx.setLineDash([5 / k, 5 / k])
+            if (on) line(6, 'rgba(99,102,241,.16)', 1)
+            line(on ? l.onWidth : l.width, on ? l.onStroke : l.stroke, dimmed ? 0.12 : (on ? 1 : l.opacity))
+            ctx.setLineDash([])
+          } else {
+            if (!dimmed) line(on ? 6.5 : 5, on ? 'rgba(37,99,235,.16)' : 'rgba(148,163,184,.14)', 1)
+            line(on ? l.onWidth : l.width, on ? l.onStroke : l.stroke, dimmed ? 0.15 : (on ? 1 : l.opacity))
+          }
+        }
+        ctx.globalAlpha = 1
+        for (const n of [...star.nodes].sort((a, b) => a.r - b.r)) drawStarNode(n, k)
+        ctx.restore()
+        ctx.globalAlpha = 1
+        ctx.setLineDash([])
+      }
+
+      function drawStarNode(n, k) {
+        const dim = !!hover && hover !== n && !hoverSet.has(n)
+        const on = hover === n
+        const r = n.isRoot ? n.r : n.r * (on ? 1.05 : 1)
+        ctx.save()
+        ctx.globalAlpha = dim ? 0.3 : 1
+        if (n.isRoot) {
+          // 根 orb：108px，蓝→靛渐变、4px 白边、蓝色投影，白字 12px bold。
+          const g = ctx.createLinearGradient(n.x - r, n.y - r, n.x + r, n.y + r)
+          g.addColorStop(0, '#2563eb'); g.addColorStop(1, '#4f46e5')
+          ctx.shadowColor = 'rgba(59,130,246,.25)'
+          ctx.shadowBlur = 16 / k; ctx.shadowOffsetY = 5 / k
+          ctx.beginPath(); ctx.arc(n.x, n.y, r - 4, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill()
+          ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0
+          ctx.lineWidth = 4 / k; ctx.strokeStyle = '#ffffff'; ctx.stroke()
+        } else {
+          if (on) {
+            // hover：border-blue-500 ring-4 ring-blue-500/20 shadow-md scale-105
+            ctx.beginPath(); ctx.arc(n.x, n.y, r + 4, 0, Math.PI * 2)
+            ctx.fillStyle = 'rgba(59,130,246,.20)'; ctx.fill()
+            ctx.shadowColor = 'rgba(15,23,42,.18)'; ctx.shadowBlur = 6 / k; ctx.shadowOffsetY = 2 / k
+          } else {
+            ctx.shadowColor = 'rgba(15,23,42,.10)'; ctx.shadowBlur = 3 / k; ctx.shadowOffsetY = 1 / k
+          }
+          ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2)
+          ctx.fillStyle = n.bg; ctx.fill()
+          ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0
+          ctx.lineWidth = 2 / k
+          ctx.strokeStyle = on ? '#3b82f6' : n.border
+          ctx.stroke()
+          if (n.leaderless) {
+            ctx.beginPath(); ctx.arc(n.x, n.y, r + 5, 0, Math.PI * 2)
+            ctx.lineWidth = 1.2 / k; ctx.strokeStyle = look.ungoverned
+            ctx.setLineDash([4 / k, 3 / k]); ctx.stroke(); ctx.setLineDash([])
+          }
+        }
+        if (showLabels) {
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+          if (n.isRoot) {
+            const maxW = r * 1.45
+            let size = 12, lines = []
+            for (;;) {
+              ctx.font = `700 ${size}px "Segoe UI","Microsoft YaHei",sans-serif`
+              lines = wrapLines(n.name, maxW, 3)
+              if (size <= 8 || !lines.some((l) => ctx.measureText(l).width > maxW)) break
+              size -= 1
+            }
+            const lineH = size * 1.2
+            const top = n.y - (lines.length * lineH) / 2 - 5
+            ctx.fillStyle = '#ffffff'
+            lines.forEach((line, i) => ctx.fillText(line, n.x, top + i * lineH + lineH / 2))
+            ctx.font = '500 9px "Segoe UI","Microsoft YaHei",sans-serif'
+            ctx.fillStyle = 'rgba(219,234,254,.9)'
+            ctx.fillText(`${Math.max(0, star.nodes.length - 1)} 个会话`, n.x, top + lines.length * lineH + 7)
+          } else {
+            const maxW = r * 1.5
+            let size = 11, lines = []
+            for (;;) {
+              ctx.font = `600 ${size}px "Segoe UI","Microsoft YaHei",sans-serif`
+              lines = wrapLines(n.name, maxW, 3)
+              if (size <= 8 || !lines.some((l) => ctx.measureText(l).width > maxW)) break
+              size -= 1
+            }
+            const lineH = size * 1.12
+            const top = n.y - (lines.length * lineH) / 2
+            ctx.fillStyle = n.textColor
+            lines.forEach((line, i) => ctx.fillText(line, n.x, top + i * lineH + lineH / 2))
+          }
+        }
+        // 左下 24px 头像水印：用会话 emoji glyph 代替。
+        if (!n.isRoot && n.glyph) {
+          const ar = 12
+          const ax = n.x - r + 8, ay = n.y + r - 8
+          ctx.beginPath(); ctx.arc(ax, ay, ar, 0, Math.PI * 2)
+          ctx.fillStyle = '#ffffff'; ctx.fill()
+          ctx.lineWidth = 1 / k; ctx.strokeStyle = 'rgba(148,163,184,.45)'; ctx.stroke()
+          ctx.font = `${Math.round(ar * 1.1)}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+          ctx.fillStyle = '#0f172a'
+          ctx.fillText(n.glyph, ax, ay + 1)
+        }
+        ctx.restore()
+      }
+
+      function pickStar(px, py) {
+        if (!star) return null
+        const k = starScale()
+        const wx = (px - W / 2) / k, wy = (py - H / 2) / k
+        for (let i = star.nodes.length - 1; i >= 0; i -= 1) {
+          const n = star.nodes[i]
+          const hit = n.r + 4 / k
+          if ((wx - n.x) ** 2 + (wy - n.y) ** 2 <= hit * hit) return n
+        }
+        return null
       }
 
       window.__msv = {
@@ -846,10 +1013,11 @@ window.__ModuleLoader__.load({
       let pressed = null
       cv.addEventListener('pointerdown', (event) => {
         const p = local(event)
-        const n = pick(p.x, p.y)
+        const n = viewMode === 'star' ? pickStar(p.x, p.y) : pick(p.x, p.y)
         if (n) {
+          pressed = { node: n, x: p.x, y: p.y, star: viewMode === 'star' }
+          if (viewMode === 'star') return
           dragNode = n
-          pressed = { node: n, x: p.x, y: p.y }
           sim.alphaTarget(0.3).restart()
           n.fx = n.x; n.fy = n.y
           cv.setPointerCapture(event.pointerId)
@@ -864,14 +1032,17 @@ window.__ModuleLoader__.load({
           dragNode.fx = w.x; dragNode.fy = w.y
           return
         }
-        const n = pick(p.x, p.y)
+        const n = viewMode === 'star' ? pickStar(p.x, p.y) : pick(p.x, p.y)
         if (n !== hover) {
           hover = n; hoverSet = new Set()
           if (n) {
             hoverSet.add(n)
-            links.forEach((l) => {
-              const a = typeof l.source === 'object' ? l.source : nodeById.get(l.source)
-              const b = typeof l.target === 'object' ? l.target : nodeById.get(l.target)
+            const useStar = viewMode === 'star' && star
+            const edgeList = useStar ? star.links : links
+            const map = useStar ? star.nodeById : nodeById
+            edgeList.forEach((l) => {
+              const a = typeof l.source === 'object' ? l.source : map.get(l.source)
+              const b = typeof l.target === 'object' ? l.target : map.get(l.target)
               if (a === n) hoverSet.add(b)
               if (b === n) hoverSet.add(a)
             })
@@ -888,6 +1059,10 @@ window.__ModuleLoader__.load({
           dragNode = null
           sim.alphaTarget(0)
           if (tapped && target && target.id) bridge.open(target.id)
+        } else if (pressed && pressed.star && pressed.node) {
+          const p = event && event.clientX !== undefined ? local(event) : null
+          const tapped = p && Math.hypot(p.x - pressed.x, p.y - pressed.y) < 5
+          if (tapped && pressed.node.id) bridge.open(pressed.node.id)
         }
         pressed = null
         cv.classList.remove('is-dragging')
@@ -897,6 +1072,7 @@ window.__ModuleLoader__.load({
       cv.addEventListener('pointerleave', () => { hover = null; hoverSet = new Set() })
 
       cv.addEventListener('dblclick', (event) => {
+        if (viewMode === 'star') return
         const p = local(event)
         const n = pick(p.x, p.y)
         if (n) {
@@ -908,6 +1084,7 @@ window.__ModuleLoader__.load({
 
       cv.addEventListener('msv-resize', resize)
       cv.addEventListener('msv-relax', () => {
+        if (viewMode === 'star') return
         nodes.forEach((n) => { n.fx = null; n.fy = null })
         sim.alpha(1).restart()
       })
@@ -915,18 +1092,32 @@ window.__ModuleLoader__.load({
       const relax = box.querySelector('[data-relax]')
       const labels = box.querySelector('[data-labels]')
       const reset = box.querySelector('[data-reset]')
-      if (relax) relax.addEventListener('click', () => scatter())
+      const viewButtons = [...box.querySelectorAll('[data-view]')]
+      const paintView = () => {
+        for (const el of viewButtons) el.classList.toggle('on', el.getAttribute('data-view') === viewMode)
+      }
+      paintView()
+      for (const el of viewButtons) el.addEventListener('click', () => {
+        const next = el.getAttribute('data-view') === 'star' ? 'star' : 'force'
+        if (next === viewMode) return
+        viewMode = next
+        hover = null; hoverSet = new Set(); dragNode = null; pressed = null
+        cv.classList.remove('is-dragging')
+        paintView(); stat(); saveSettings()
+      })
+      if (relax) relax.addEventListener('click', () => { if (viewMode !== 'star') scatter() })
       if (labels) labels.addEventListener('click', () => { showLabels = !showLabels; labels.classList.toggle('on', showLabels); saveSettings() })
       const up = box.querySelector('[data-up]')
       const down = box.querySelector('[data-down]')
       const bump = (factor) => {
+        if (viewMode === 'star') return
         sizeScale = Math.min(2.4, Math.max(0.4, sizeScale * factor))
         applyScale(); stat(); saveSettings()
         if (sizeInput) { sizeInput.value = String(Math.round(bridge.size * 100)); if (sizeOut) sizeOut.textContent = `${Math.round(sizeScale * 100)}%` }
       }
       if (up) up.addEventListener('click', () => bump(1.05))
       if (down) down.addEventListener('click', () => bump(1 / 1.05))
-      if (reset) reset.addEventListener('click', () => scatter())
+      if (reset) reset.addEventListener('click', () => { if (viewMode !== 'star') scatter() })
 
       /* ---------- settings: ball opacity and ball size, remembered across reloads ---------- */
       const settings = box.querySelector('.msv-set')
@@ -965,6 +1156,10 @@ window.__ModuleLoader__.load({
         const note = box.querySelector('.msv-note')
         if (!note) return
         if (source === 'error') { note.textContent = '读取失败'; return }
+        if (viewMode === 'star' && star) {
+          note.textContent = `星图 · 会话 ${star.nodes.length} 个 · 实线 ${star.treeLinks.length} 条 · 虚线 ${star.chatLinks.length} 条（近 ${chatDays} 天）`
+          return
+        }
         const who = `会话 · ${nodes.length} 个`
         note.textContent = `${who} · ${links.length} 边 · 球 ${Math.round(sizeScale * 100)}% · 边距 ${Math.round(linkScale * 100)}% · 透明度 ${Math.round(ballAlpha * 100)}%`
       }
@@ -980,6 +1175,231 @@ window.__ModuleLoader__.load({
       rafId = requestAnimationFrame(frame)
       return () => stop()
     }
+
+    /* ===== 星图（radial tree）纯函数：照 flow-notes-mcp 的 layoutRadialTree / DagCanvas =====
+       只服务「关系图」页面内的视图切换（力导 / 星图）。这里不碰 DOM，挂到 module.exports.star
+       上供 test/graph-star.test.mjs 直接加载 client.js 测试发布出去的那份代码。 */
+    const STAR_ROOT_SIZE = 108
+    const STAR_ORB_SIZE = 78
+    const STAR_FIRST_RING = 210
+    const STAR_RING_STEP = 172
+    const STAR_MIN_ARC = 124
+    const STAR_STATUS_META = Object.freeze({
+      todo: { border: '#cbd5e1', bg: '#ffffff', text: '#1e293b' },
+      doing: { border: '#60a5fa', bg: '#eff6ff', text: '#172554' },
+      done: { border: '#34d399', bg: '#ecfdf5', text: '#022c22' },
+      blocked: { border: '#fbbf24', bg: '#fffbeb', text: '#451a03' },
+      abandoned: { border: '#fda4af', bg: 'rgba(255,241,242,.8)', text: '#881337' },
+    })
+    const STAR_EDGE_STYLE = Object.freeze({
+      tree: Object.freeze({ stroke: '#94a3b8', width: 1.6, rootWidth: 1.75, opacity: 0.8, rootOpacity: 0.75, onStroke: '#2563eb', onWidth: 2.4, dim: 0.15 }),
+      chat: Object.freeze({ stroke: '#a5b4fc', width: 1.3, opacity: 0.7, onStroke: '#6366f1', onWidth: 2, dim: 0.12, dash: Object.freeze([5, 5]) }),
+    })
+
+    function starPlainName(text) {
+      return String(text == null ? '' : text)
+        .replace(/\p{Extended_Pictographic}/gu, '')
+        .replace(/[\uFE0F\u200D\u20E3]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+    }
+    function starGlyphOf(text) {
+      for (const ch of Array.from(String(text ?? ''))) {
+        if (/\p{Extended_Pictographic}/u.test(ch)) return ch
+      }
+      return ''
+    }
+    function starLighten(hex, t) {
+      const n = parseInt(String(hex).slice(1), 16)
+      if (!Number.isFinite(n)) return '#f1f5f9'
+      const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255
+      const m = (v) => Math.round(v + (255 - v) * t)
+      return `rgb(${m(r)},${m(g)},${m(b)})`
+    }
+
+    /* 读取 /meru-graph/sessions 里的聊天边字段；缺字段/坏值一律退化，不抛错。 */
+    function starReadData(payload) {
+      const d = payload && typeof payload === 'object' ? payload : {}
+      const list = Array.isArray(d.chatPairs) ? d.chatPairs : []
+      const pairs = []
+      const seen = new Set()
+      for (const p of list) {
+        if (!p || typeof p.a !== 'string' || typeof p.b !== 'string' || !p.a || !p.b || p.a === p.b) continue
+        const key = p.a < p.b ? p.a + '\u0000' + p.b : p.b + '\u0000' + p.a
+        if (seen.has(key)) continue
+        seen.add(key)
+        pairs.push({
+          a: p.a, b: p.b,
+          count: Number.isFinite(p.count) ? p.count : 0,
+          lastAt: Number.isFinite(p.lastAt) ? p.lastAt : 0,
+        })
+      }
+      const days = Number.isFinite(d.chatDays) && d.chatDays > 0 ? d.chatDays : 7
+      return { pairs, days }
+    }
+
+    /* 径向树布局：根在 (0,0)；环半径 ring[d] = max(baseR, count*124/(2π))；角度从 -π/2 到
+       3π/2 按叶子权重递归均分。实线只来自 leader 主树（leaderless/孤儿/成环的挂到根），
+       虚线只来自 chatPairs 且两端都在图里。 */
+    function buildStar(entries, chiefId, chatPairs) {
+      const list = (Array.isArray(entries) ? entries : []).filter((row) => row && typeof row.sessionId === 'string' && row.sessionId)
+      if (!list.length) return { rootId: '', nodes: [], links: [], treeLinks: [], chatLinks: [], nodeById: new Map() }
+      const byId = new Map(list.map((row) => [row.sessionId, row]))
+      const rootId = (typeof chiefId === 'string' && chiefId && byId.has(chiefId)) ? chiefId
+        : (list.find((row) => row.rank === 0) || list.find((row) => row.level === 0) || list[0]).sessionId
+      const isLeaderless = (row) => row.leaderless === true || row.level === 0
+
+      // leader → parent；与 layoutRadialTree 的 first-valid-parent 一样先做环检测。
+      const parentOf = new Map()
+      const wouldCycle = (childId, candidateId) => {
+        let cur = candidateId
+        const seen = new Set([childId])
+        let guard = 0
+        while (cur && guard < 64) {
+          if (seen.has(cur)) return true
+          seen.add(cur)
+          if (cur === rootId) return false
+          cur = parentOf.get(cur)
+          guard += 1
+        }
+        return false
+      }
+      for (const row of list) {
+        if (row.sessionId === rootId) continue
+        const up = typeof row.leader === 'string' ? row.leader : ''
+        if (isLeaderless(row) || up === '' || up === row.sessionId || !byId.has(up)) continue
+        if (wouldCycle(row.sessionId, up)) continue
+        parentOf.set(row.sessionId, up)
+      }
+      const childrenOf = new Map(list.map((row) => [row.sessionId, []]))
+      for (const row of list) {
+        if (row.sessionId === rootId) continue
+        const p = parentOf.get(row.sessionId) || rootId
+        childrenOf.get(p).push(row.sessionId)
+      }
+
+      // 层深、每层数量、叶子权重
+      const depthMap = new Map([[rootId, 0]])
+      const depthCounts = new Map()
+      const leafWeight = new Map()
+      const traverse = (id, depth) => {
+        depthMap.set(id, depth)
+        if (depth > 0) depthCounts.set(depth, (depthCounts.get(depth) || 0) + 1)
+        const kids = childrenOf.get(id) || []
+        if (!kids.length) { leafWeight.set(id, 1); return 1 }
+        let w = 0
+        for (const k of kids) w += traverse(k, depth + 1)
+        const finalWeight = Math.max(1, w)
+        leafWeight.set(id, finalWeight)
+        return finalWeight
+      }
+      traverse(rootId, 0)
+
+      // 环半径
+      const maxDepth = Math.max(0, ...depthCounts.keys())
+      const ring = [0]
+      for (let d = 1; d <= maxDepth; d += 1) {
+        const prev = ring[d - 1] || 0
+        const baseR = d === 1 ? STAR_FIRST_RING : prev + STAR_RING_STEP
+        const count = depthCounts.get(d) || 1
+        const minCircR = (count * STAR_MIN_ARC) / (2 * Math.PI)
+        ring[d] = Math.max(baseR, minCircR)
+      }
+
+      // 角度与坐标
+      const posById = new Map([[rootId, { x: 0, y: 0 }]])
+      const assign = (id, start, end) => {
+        const kids = childrenOf.get(id) || []
+        if (!kids.length) return
+        const totalW = kids.reduce((sum, k) => sum + (leafWeight.get(k) || 1), 0)
+        let cursor = start
+        for (const k of kids) {
+          const w = leafWeight.get(k) || 1
+          const span = ((end - start) * w) / totalW
+          const mid = cursor + span / 2
+          const r = ring[depthMap.get(k) || 1] || STAR_FIRST_RING
+          posById.set(k, { x: Math.cos(mid) * r, y: Math.sin(mid) * r })
+          assign(k, cursor, cursor + span)
+          cursor += span
+        }
+      }
+      assign(rootId, -Math.PI / 2, (3 * Math.PI) / 2)
+
+      const nodes = list.map((row) => {
+        const id = row.sessionId
+        const rank = Number.isFinite(row.rank) ? row.rank : 99
+        const style = LEVEL_STYLE[rank] || LEVEL_FALLBACK
+        const meta = STAR_STATUS_META[row.status] || null
+        const isRoot = id === rootId
+        const p = posById.get(id) || { x: 0, y: 0 }
+        const border = isRoot ? '#2563eb' : (meta ? meta.border : style.color)
+        const bg = isRoot ? '#2563eb' : (meta ? meta.bg : starLighten(style.color, 0.88))
+        return {
+          id, rank, depth: depthMap.get(id) || 0,
+          name: starPlainName(row.name || row.title || id.slice(0, 8)),
+          glyph: starGlyphOf(row.name || row.title),
+          leaderless: !isRoot && isLeaderless(row),
+          isRoot, status: meta ? row.status : '',
+          border, bg,
+          textColor: isRoot ? '#ffffff' : (meta ? meta.text : '#0f172a'),
+          r: (isRoot ? STAR_ROOT_SIZE : STAR_ORB_SIZE) / 2,
+          x: p.x, y: p.y,
+          color: style.color, layer: rank,
+          tokens: Number.isFinite(row.tokens) ? row.tokens : 0,
+          subs: Number.isFinite(row.subs?.total) ? row.subs.total : 0,
+          preset: String(row.preset || ''),
+        }
+      })
+      const nodeById = new Map(nodes.map((n) => [n.id, n]))
+
+      // 实线：leader 主树边（根 → 第一层为虚拟根边，1.75 / 0.75）
+      const treeLinks = []
+      for (const n of nodes) {
+        if (n.id === rootId) continue
+        const from = parentOf.get(n.id) || rootId
+        treeLinks.push({
+          kind: 'tree',
+          source: from, target: n.id,
+          stroke: STAR_EDGE_STYLE.tree.stroke,
+          width: from === rootId ? STAR_EDGE_STYLE.tree.rootWidth : STAR_EDGE_STYLE.tree.width,
+          opacity: from === rootId ? STAR_EDGE_STYLE.tree.rootOpacity : STAR_EDGE_STYLE.tree.opacity,
+          onStroke: STAR_EDGE_STYLE.tree.onStroke,
+          onWidth: STAR_EDGE_STYLE.tree.onWidth,
+        })
+      }
+      // 虚线：chatPairs（近 7 天聊过的对子），只保留两端都在图中的
+      const chatLinks = []
+      const rawPairs = Array.isArray(chatPairs) ? chatPairs : []
+      const pairSeen = new Set()
+      for (const pair of rawPairs) {
+        if (!pair) continue
+        const a = typeof pair.a === 'string' ? pair.a : ''
+        const b = typeof pair.b === 'string' ? pair.b : ''
+        if (!a || !b || a === b || !nodeById.has(a) || !nodeById.has(b)) continue
+        const key = a < b ? a + '\u0000' + b : b + '\u0000' + a
+        if (pairSeen.has(key)) continue
+        pairSeen.add(key)
+        chatLinks.push({
+          kind: 'chat',
+          source: a, target: b,
+          count: Number.isFinite(pair.count) ? pair.count : 0,
+          lastAt: Number.isFinite(pair.lastAt) ? pair.lastAt : 0,
+          stroke: STAR_EDGE_STYLE.chat.stroke,
+          width: STAR_EDGE_STYLE.chat.width,
+          opacity: STAR_EDGE_STYLE.chat.opacity,
+          dash: [5, 5],
+          onStroke: STAR_EDGE_STYLE.chat.onStroke,
+          onWidth: STAR_EDGE_STYLE.chat.onWidth,
+        })
+      }
+      return { rootId, nodes, links: treeLinks.concat(chatLinks), treeLinks, chatLinks, nodeById }
+    }
+
+    module.exports.star = Object.freeze({
+      buildStar, starReadData,
+      STAR_ROOT_SIZE, STAR_ORB_SIZE, STAR_FIRST_RING, STAR_RING_STEP, STAR_MIN_ARC,
+      STAR_STATUS_META, STAR_EDGE_STYLE,
+    })
 
 
     /* ===== dsh-meru-usage client half — inlined verbatim from the standalone plugin =====
